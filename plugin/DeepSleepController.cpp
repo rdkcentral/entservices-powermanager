@@ -45,6 +45,8 @@
 #include "secure_wrapper.h" // for v_secure_system
 #include "sysMgr.h"         // for IARM_BUS_SYSMGR_API_GetSystemStates
 
+#include "UtilsOpenTelemetry.h"
+
 using WakeupReason = WPEFramework::Exchange::IPowerManager::WakeupReason;
 using PowerState   = WPEFramework::Exchange::IPowerManager::PowerState;
 using IPlatform    = hal::deepsleep::IPlatform;
@@ -191,6 +193,8 @@ DeepSleepController::DeepSleepController(INotification& parent, std::shared_ptr<
     , _timingMutex(std::make_shared<std::mutex>())
 {
     LOGINFO(">> CTOR <<");
+    Utils::UtilsOpenTelemetry::init();
+    LOGINFO("<< CTOR");
 }
 
 DeepSleepController::~DeepSleepController()
@@ -202,6 +206,7 @@ DeepSleepController::~DeepSleepController()
         _deepSleepDelayJob.Release();
         LOGINFO("Deepsleep delayed job cancelled");
     }
+    Utils::UtilsOpenTelemetry::uninit();
     LOGINFO("<< DTOR");
 }
 
@@ -283,6 +288,7 @@ void DeepSleepController::enterDeepSleepDelayed()
 
 void DeepSleepController::enterDeepSleepNow()
 {
+    auto span = Telemetry::OpenTelemetry::Instance().StartSpan("DeepSleep Enter");
     LOGINFO("Enter to Deep sleep Mode..stop Receiver with sleep 1 before DS");
     if (waitForAbortableDelay(std::chrono::seconds(1))) {
         _deepSleepState = DeepSleepState::NotStarted;

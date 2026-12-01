@@ -25,6 +25,7 @@
 #include "PowerUtils.h"
 #include "UtilsIarm.h"
 #include "UtilsLogging.h"
+#include "UtilsOpenTelemetry.h"
 
 #include <core/Portability.h>
 #include <interfaces/IPowerManager.h>
@@ -982,6 +983,7 @@ namespace Plugin {
 
     void PowerManagerImplementation::onDeepSleepUserWakeup(const bool userWakeup)
     {
+        auto span = Telemetry::OpenTelemetry::Instance().StartSpan("DeepSleep User Wakeup");
         PowerState newState = PowerState::POWER_STATE_ON;
 
 #ifdef PLATCO_BOOTTO_STANDBY
