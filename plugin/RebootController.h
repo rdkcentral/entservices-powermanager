@@ -18,7 +18,6 @@
  */
 #pragma once
 
-#include "Module.h"
 #include "UtilsLogging.h"
 #include <core/WorkerPool.h>
 #include <ctime>
