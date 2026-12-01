@@ -983,7 +983,7 @@ namespace Plugin {
 
     void PowerManagerImplementation::onDeepSleepUserWakeup(const bool userWakeup)
     {
-        auto span = Telemetry::OpenTelemetry::Instance().StartSpan("DeepSleep User Wakeup");
+        auto span = WPEFramework::Telemetry::OpenTelemetry::Instance().StartSpan("DeepSleep User Wakeup");
         PowerState newState = PowerState::POWER_STATE_ON;
 
 #ifdef PLATCO_BOOTTO_STANDBY

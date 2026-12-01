@@ -193,7 +193,7 @@ DeepSleepController::DeepSleepController(INotification& parent, std::shared_ptr<
     , _timingMutex(std::make_shared<std::mutex>())
 {
     LOGINFO(">> CTOR <<");
-    Utils::UtilsOpenTelemetry::init();
+    Utils::OpenTelemetry::init();
     LOGINFO("<< CTOR");
 }
 
@@ -206,7 +206,7 @@ DeepSleepController::~DeepSleepController()
         _deepSleepDelayJob.Release();
         LOGINFO("Deepsleep delayed job cancelled");
     }
-    Utils::UtilsOpenTelemetry::uninit();
+    Utils::OpenTelemetry::uninit();
     LOGINFO("<< DTOR");
 }
 
@@ -288,7 +288,7 @@ void DeepSleepController::enterDeepSleepDelayed()
 
 void DeepSleepController::enterDeepSleepNow()
 {
-    auto span = Telemetry::OpenTelemetry::Instance().StartSpan("DeepSleep Enter");
+    auto span = WPEFramework::Telemetry::OpenTelemetry::Instance().StartSpan("DeepSleep Enter");
     LOGINFO("Enter to Deep sleep Mode..stop Receiver with sleep 1 before DS");
     if (waitForAbortableDelay(std::chrono::seconds(1))) {
         _deepSleepState = DeepSleepState::NotStarted;
