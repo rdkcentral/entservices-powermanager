@@ -17,7 +17,6 @@
  * limitations under the License.
  */
 
-#include "Module.h"
 #include <algorithm>
 #include <functional> // for function
 #include <unistd.h>   // for access, F_OK
