@@ -25,6 +25,7 @@
 #include "PowerUtils.h"
 #include "UtilsIarm.h"
 #include "UtilsLogging.h"
+#include "UtilsOpenTelemetry.h"
 
 #include <core/Portability.h>
 #include <interfaces/IPowerManager.h>
@@ -982,6 +983,10 @@ namespace Plugin {
 
     void PowerManagerImplementation::onDeepSleepUserWakeup(const bool userWakeup)
     {
+        LOGINFO("OpenTelemetry StartSpan: 'PowerManager DeepSleep Wakeup'");
+        auto span = WPEFramework::Telemetry::OpenTelemetry::Instance().StartSpan("PowerManager DeepSleep Wakeup");
+        LOGINFO("OpenTelemetry StartSpan: 'PowerManager DeepSleep Wakeup' returned");
+        LOGINFO("TraceContextW3C parent:%s state:%s", WPEFramework::Core::JobContext::Instance().TraceContextW3C().TraceParent().c_str(), WPEFramework::Core::JobContext::Instance().TraceContextW3C().TraceState().c_str());
         PowerState newState = PowerState::POWER_STATE_ON;
 
 #ifdef PLATCO_BOOTTO_STANDBY

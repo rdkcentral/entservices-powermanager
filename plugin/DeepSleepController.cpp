@@ -45,6 +45,8 @@
 #include "secure_wrapper.h" // for v_secure_system
 #include "sysMgr.h"         // for IARM_BUS_SYSMGR_API_GetSystemStates
 
+#include "UtilsOpenTelemetry.h"
+
 using WakeupReason = WPEFramework::Exchange::IPowerManager::WakeupReason;
 using PowerState   = WPEFramework::Exchange::IPowerManager::PowerState;
 using IPlatform    = hal::deepsleep::IPlatform;
@@ -191,6 +193,10 @@ DeepSleepController::DeepSleepController(INotification& parent, std::shared_ptr<
     , _timingMutex(std::make_shared<std::mutex>())
 {
     LOGINFO(">> CTOR <<");
+    LOGINFO("OpenTelemetry init: begin");
+    Utils::OpenTelemetry::init();
+    LOGINFO("OpenTelemetry init: done");
+    LOGINFO("<< CTOR");
 }
 
 DeepSleepController::~DeepSleepController()
@@ -202,6 +208,9 @@ DeepSleepController::~DeepSleepController()
         _deepSleepDelayJob.Release();
         LOGINFO("Deepsleep delayed job cancelled");
     }
+    LOGINFO("OpenTelemetry uninit: begin");
+    Utils::OpenTelemetry::uninit();
+    LOGINFO("OpenTelemetry uninit: done");
     LOGINFO("<< DTOR");
 }
 
@@ -323,6 +332,10 @@ void DeepSleepController::enterDeepSleepNow()
             }
         } else {
             _deepSleepState = DeepSleepState::Completed;
+            LOGINFO("OpenTelemetry StartSpan: 'PowerManager DeepSleep Enter'");
+            auto span = WPEFramework::Telemetry::OpenTelemetry::Instance().StartSpan("PowerManager DeepSleep Enter");
+            LOGINFO("OpenTelemetry StartSpan: 'PowerManager DeepSleep Enter' returned");
+            LOGINFO("TraceContextW3C parent:%s state:%s", WPEFramework::Core::JobContext::Instance().TraceContextW3C().TraceParent().c_str(), WPEFramework::Core::JobContext::Instance().TraceContextW3C().TraceState().c_str());
             LOGINFO("Device entered to Deep sleep Mode..");
         }
     }
