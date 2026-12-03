@@ -21,6 +21,7 @@ set(PLUGIN_IMPLEMENTATION ${MODULE_NAME}Implementation)
 
 set(PLUGIN_POWERMANAGER_AUTOSTART "false" CACHE STRING "Automatically start PowerManager plugin")
 set(PLUGIN_POWERMANAGER_STARTUPORDER "30" CACHE STRING "To configure startup order of PowerManager plugin")
+set(PLUGIN_POWERMANAGER_THREADS "1" CACHE STRING "Number of PowerManager worker threads")
 set(PLUGIN_POWERMANAGER_SCHEDULES_FILE "" CACHE STRING
     "Filesystem path for deep-sleep wakeup schedules persistence file. Empty means the \
 feature is not available and no WakeupScheduleRegister will be created")
