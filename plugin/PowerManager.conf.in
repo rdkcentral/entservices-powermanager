@@ -8,5 +8,6 @@ rootobject = JSON()
 
 rootobject.add("mode", "@PLUGIN_POWERMANAGER_MODE@")
 rootobject.add("locator", "lib@PLUGIN_IMPLEMENTATION@.so")
+rootobject.add("threads", @PLUGIN_POWERMANAGER_THREADS@)
 configuration.add("root", rootobject)
 
