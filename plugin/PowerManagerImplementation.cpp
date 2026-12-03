@@ -91,6 +91,30 @@ namespace Plugin {
             LOGINFO("client %p took %" PRId64 "ms to process IModeChanged event", notification, std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
         }
         _callbackLock.Unlock();
+
+        {
+            char value[256] = {0};
+            snprintf(value, sizeof(value), "power state changed from");
+            t2_event_s((char*)"PwrStateChng_split", value);
+
+            if (prevState == "ON" && newState == "LIGHT_SLEEP")
+            {
+                t2_event_d((char*)"SYST_INFO_ThunderSleep1", 1);
+            }
+            else if (prevState == "LIGHT_SLEEP" && newState == "DEEP_SLEEP")
+            {
+                t2_event_d((char*)"SYST_INFO_ThunderSleep2", 1);
+            }
+            else if (prevState == "DEEP_SLEEP" && newState == "LIGHT_SLEEP")
+            {
+                t2_event_d((char*)"SYST_INFO_ThunderWake1", 1);
+            }
+            else if (prevState == "LIGHT_SLEEP" && newState == "ON")
+            {
+                t2_event_d((char*)"SYST_INFO_ThunderWake2", 1);
+            }
+        }
+
         LOGINFO("<<");
     }
 
