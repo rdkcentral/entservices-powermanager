@@ -50,6 +50,7 @@ using PowerState   = WPEFramework::Exchange::IPowerManager::PowerState;
 using IPlatform    = hal::deepsleep::IPlatform;
 using util         = PowerUtils;
 
+DeepSleepController::DeepSleepController(DeepSleepController&&) = default;
 std::map<std::string, DeepSleepWakeupSettings::tzValue> DeepSleepWakeupSettings::_maptzValues;
 
 uint32_t DeepSleepWakeupSettings::getTZDiffInSec() const
@@ -189,6 +190,7 @@ DeepSleepController::DeepSleepController(INotification& parent, std::shared_ptr<
     , _nwStandbyMode(false)
     , _abortState(std::make_shared<AbortState>())
     , _timingMutex(std::make_shared<std::mutex>())
+    , _activateCancelled(std::make_shared<std::atomic<bool>>(false))
 {
     LOGINFO(">> CTOR <<");
 }
@@ -196,12 +198,7 @@ DeepSleepController::DeepSleepController(INotification& parent, std::shared_ptr<
 DeepSleepController::~DeepSleepController()
 {
     LOGINFO(">> DTOR");
-    if (_deepSleepDelayJob.IsValid()) {
-        // Cancel the delay timer if it is still active
-        _workerPool.Revoke(_deepSleepDelayJob);
-        _deepSleepDelayJob.Release();
-        LOGINFO("Deepsleep delayed job cancelled");
-    }
+    Shutdown();
     LOGINFO("<< DTOR");
 }
 
@@ -219,9 +216,10 @@ uint32_t DeepSleepController::GetLastWakeupKeyCode(int& keyCode) const
 uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
 {
     LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
-    _workerPool.Submit(LambdaJob::Create([this, timeOut, nwStandbyMode]() {
+    auto abortFlag = _activateCancelled;
+    _workerPool.Submit(LambdaJob::Create([this, timeOut, nwStandbyMode, abortFlag]() {
         LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
-        performActivate(timeOut, nwStandbyMode);
+        performActivate(timeOut, nwStandbyMode, abortFlag);
     }));
 
     return WPEFramework::Core::ERROR_NONE;
@@ -246,6 +244,23 @@ uint32_t DeepSleepController::Deactivate()
     LOGINFO("Deepsleep wakeup completed, errorCode: %u", errorCode);
 
     return errorCode;
+}
+
+void DeepSleepController::Shutdown()
+{
+    *_activateCancelled = true;
+    requestAbortDeepSleep();
+
+    if (_deepSleepDelayJob.IsValid()) {
+        _workerPool.Revoke(_deepSleepDelayJob);
+        _deepSleepDelayJob.Release();
+        LOGINFO("Deepsleep delayed job cancelled");
+    }
+
+    std::unique_lock<std::mutex> lock(_abortState->mutex);
+    _abortState->cv.wait(lock, [this]() {
+        return !_abortState->running;
+    });
 }
 
 bool DeepSleepController::read_integer_conf(const char* file_name, uint32_t& val)
@@ -273,20 +288,43 @@ bool DeepSleepController::read_integer_conf(const char* file_name, uint32_t& val
     return ok;
 }
 
-void DeepSleepController::enterDeepSleepDelayed()
+void DeepSleepController::enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool>> abortFlag)
 {
     _deepSleepDelayJob.Release();
 
     LOGINFO("Deep Sleep timer expired: entering deep sleep mode");
-    enterDeepSleepNow();
+    enterDeepSleepNow(abortFlag);
 }
 
-void DeepSleepController::enterDeepSleepNow()
+void DeepSleepController::enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag)
 {
+    {
+        std::lock_guard<std::mutex> lock(_abortState->mutex);
+        _abortState->running = true;
+    }
+
+    struct RunningGuard {
+        std::shared_ptr<AbortState> state;
+
+        ~RunningGuard()
+        {
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->running = false;
+            }
+            state->cv.notify_all();
+        }
+    } runningGuard { _abortState };
+
     LOGINFO("Enter to Deep sleep Mode..stop Receiver with sleep 1 before DS");
     if (waitForAbortableDelay(std::chrono::seconds(1))) {
         _deepSleepState = DeepSleepState::NotStarted;
         LOGINFO("Deep sleep entry aborted during pre-delay");
+        return;
+    }
+
+    if (*abortFlag) {
+        LOGINFO("DeepSleep activation cancelled during pre-sleep delay, aborting");
         return;
     }
 
@@ -335,15 +373,21 @@ void DeepSleepController::enterDeepSleepNow()
 
     if (failed) {
         LOGERR("Failed to enter deep sleep mode error code: %u", errorCode);
-        _parent.onDeepSleepFailed();
+        if (!*abortFlag) {
+            _parent.onDeepSleepFailed();
+        }
         return;
     }
     LOGINFO("DeepSleep success; performing wakeup action");
     if (userWakeup) {
         LOGINFO("DeeSleep wakeupReason: user action");
-        _parent.onDeepSleepUserWakeup(userWakeup);
+        if (!*abortFlag) {
+            _parent.onDeepSleepUserWakeup(userWakeup);
+        }
     } else {
-        deepSleepTimerWakeup();
+        if (!*abortFlag) {
+            deepSleepTimerWakeup();
+        }
     }
 }
 
@@ -366,7 +410,7 @@ void DeepSleepController::deepSleepTimerWakeup()
     _parent.onDeepSleepTimerWakeup(_deepSleepWakeupTimeoutSec);
 }
 
-void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode)
+void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode, std::shared_ptr<std::atomic<bool>> abortFlag)
 {
     LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
     if (!IsDeepSleepInProgress()) {
@@ -398,8 +442,8 @@ void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode)
         }
 
         if (_deepSleepDelaySec) {
-            _deepSleepDelayJob = LambdaJob::Create([this]() {
-                enterDeepSleepDelayed();
+            _deepSleepDelayJob = LambdaJob::Create([this, abortFlag]() {
+                enterDeepSleepDelayed(abortFlag);
             });
 
             WPEFramework::Core::WorkerPool::Instance().Schedule(
@@ -407,7 +451,7 @@ void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode)
                     WPEFramework::Core::Time::Now().Add(_deepSleepDelaySec * 1000)),
                 _deepSleepDelayJob);
         } else {
-            enterDeepSleepNow();
+            enterDeepSleepNow(abortFlag);
         }
     } else {
         LOGERR("Deep sleep operation is already in progress");
