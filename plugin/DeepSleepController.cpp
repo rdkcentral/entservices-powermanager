@@ -332,10 +332,6 @@ void DeepSleepController::enterDeepSleepNow()
             }
         } else {
             _deepSleepState = DeepSleepState::Completed;
-            LOGINFO("OpenTelemetry StartSpan: 'PowerManager DeepSleep Enter'");
-            auto span = WPEFramework::Telemetry::OpenTelemetry::Instance().StartSpan("PowerManager DeepSleep Enter");
-            LOGINFO("OpenTelemetry StartSpan: 'PowerManager DeepSleep Enter' returned");
-            LOGINFO("TraceContextW3C parent:%s state:%s", WPEFramework::Core::JobContext::Instance().TraceContextW3C().TraceParent().c_str(), WPEFramework::Core::JobContext::Instance().TraceContextW3C().TraceState().c_str());
             LOGINFO("Device entered to Deep sleep Mode..");
         }
     }
