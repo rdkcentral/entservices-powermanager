@@ -110,7 +110,12 @@ public:
         PWRMgr_Settings_t pwrSettings = {};
         const auto expected_size      = Size();
 
-        if (header.length == expected_size) {
+        // Some devices persisted an older layout without nwStandbyMode (ENABLE_LLAMA_PLATCO_SKY_XIONE undefined), 4 bytes smaller
+        constexpr size_t kLegacySizeDiff = 4;
+        const bool isLegacy              = (header.length + kLegacySizeDiff == expected_size);
+
+        if (header.length == expected_size || isLegacy) {
+            const size_t read_expected = isLegacy ? header.length : expected_size;
 
             off_t ret = lseek(fd, 0, SEEK_SET);
             if (ret == (off_t)-1) {
@@ -118,16 +123,16 @@ public:
                 return false;
             }
 
-            const auto read_size = read(fd, &pwrSettings, expected_size);
-            if (read_size != expected_size) {
+            const auto read_size = read(fd, &pwrSettings, read_expected);
+            if (read_size < 0 || static_cast<size_t>(read_size) != read_expected) {
                 // failure
-                LOGERR("Unable to read full length expected: %zu, actual %zu", expected_size, read_size);
+                LOGERR("Unable to read full length expected: %zu, actual %zd", read_expected, read_size);
             } else {
                 settings._magic            = pwrSettings.magic;
                 settings._version          = pwrSettings.version;
                 settings._powerState       = conv(pwrSettings.powerState);
                 settings._deepSleepTimeout = pwrSettings.deep_sleep_timeout;
-                settings._nwStandbyMode    = pwrSettings.nwStandbyMode;
+                settings._nwStandbyMode    = isLegacy ? false : pwrSettings.nwStandbyMode;
 
                 ok = true;
             }

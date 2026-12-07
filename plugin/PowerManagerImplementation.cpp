@@ -48,6 +48,7 @@ uint32_t WPEFramework::Plugin::PowerManagerImplementation::_nextClientId        
 // 1. As per PowerManager PowerState is DEEP_SLEEP, but then SoC is not in deepsleep
 // 2. SoC woke-up from deep sleep even before schedule timeout
 static constexpr int kTransientDeepsleepThresholdSec = 5;
+static constexpr int kMaximumDeepSleepTimeoutSec = 2 * 24 * 60 * 60;
 
 using namespace std;
 
@@ -90,6 +91,30 @@ namespace Plugin {
             LOGINFO("client %p took %" PRId64 "ms to process IModeChanged event", notification, std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
         }
         _callbackLock.Unlock();
+
+        {
+            char value[256] = {0};
+            snprintf(value, sizeof(value), "power state changed from");
+            t2_event_s((char*)"PwrStateChng_split", value);
+
+            if (prevState == PowerState::POWER_STATE_ON && newState == PowerState::POWER_STATE_STANDBY_LIGHT_SLEEP)
+            {
+                t2_event_d((char*)"SYST_INFO_ThunderSleep1", 1);
+            }
+            else if (prevState == PowerState::POWER_STATE_STANDBY_LIGHT_SLEEP && newState == PowerState::POWER_STATE_STANDBY_DEEP_SLEEP)
+            {
+                t2_event_d((char*)"SYST_INFO_ThunderSleep2", 1);
+            }
+            else if (prevState == PowerState::POWER_STATE_STANDBY_DEEP_SLEEP && newState == PowerState::POWER_STATE_STANDBY_LIGHT_SLEEP)
+            {
+                t2_event_d((char*)"SYST_INFO_ThunderWake1", 1);
+            }
+            else if (prevState == PowerState::POWER_STATE_STANDBY_LIGHT_SLEEP && newState == PowerState::POWER_STATE_ON)
+            {
+                t2_event_d((char*)"SYST_INFO_ThunderWake2", 1);
+            }
+        }
+
         LOGINFO("<<");
     }
 
@@ -595,7 +620,7 @@ namespace Plugin {
     {
         LOGINFO(">> timeOut: %d", timeOut);
 
-        int timeOutVal = timeOut > 86400 ? 0 : timeOut;
+        int timeOutVal = timeOut > kMaximumDeepSleepTimeoutSec ? 0 : timeOut;
 
         _apiLock.Lock();
 
