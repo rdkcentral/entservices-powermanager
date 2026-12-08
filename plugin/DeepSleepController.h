@@ -228,6 +228,7 @@ private:
     uint32_t _deepSleepWakeupTimeoutSec; // Total duration for which the system remains in deep sleep mode
 
     WPEFramework::Core::ProxyType<WPEFramework::Core::IDispatch> _deepSleepDelayJob; // Job to handle delay before entering deepsleep
+    WPEFramework::Core::ProxyType<WPEFramework::Core::IDispatch> _activateJob; // Job that starts the activation
 
     bool _nwStandbyMode; // Flag to indicate if network standby mode is enabled
     std::shared_ptr<AbortState> _abortState;
