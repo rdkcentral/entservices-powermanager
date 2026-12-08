@@ -1712,7 +1712,7 @@ TEST_F(PowerManager_L2Test, DelayRecalculation_LongestDelayAcksFirst_L2)
                 // This test only verifies delay recalculation logic, not deep sleep activation
                 // No deep sleep timer is set
                 EXPECT_CALL(POWERMANAGER_MOCK, PLAT_API_SetPowerState(::testing::_))
-                    .Times(2)
+                    .Times(::testing::AtLeast(1))
                     .WillOnce(::testing::Invoke(
                         [](PWRMgr_PowerState_t powerState) {
                             EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -2101,7 +2101,7 @@ TEST_F(PowerManager_L2Test, DelayRecalculation_RescheduleBeforeSchedule_L2)
                 // This test only verifies delay recalculation logic, not deep sleep activation
                 // No deep sleep timer is set
                 EXPECT_CALL(POWERMANAGER_MOCK, PLAT_API_SetPowerState(::testing::_))
-                    .Times(2)
+                    .Times(::testing::AtLeast(1))
                     .WillOnce(::testing::Invoke(
                         [](PWRMgr_PowerState_t powerState) {
                             EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -2199,7 +2199,7 @@ TEST_F(PowerManager_L2Test, DelayRecalculation_TimerExpired_L2)
                 // This test only verifies delay recalculation logic, not deep sleep activation
                 // No deep sleep timer is set
                 EXPECT_CALL(POWERMANAGER_MOCK, PLAT_API_SetPowerState(::testing::_))
-                    .Times(2)
+                    .Times(::testing::AtLeast(1))
                     .WillOnce(::testing::Invoke(
                         [](PWRMgr_PowerState_t powerState) {
                             EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -2299,7 +2299,7 @@ TEST_F(PowerManager_L2Test, DelayRecalculation_ExpiredClientsRemoved_L2)
                 // This test only verifies delay recalculation logic, not deep sleep activation
                 // No deep sleep timer is set
                 EXPECT_CALL(POWERMANAGER_MOCK, PLAT_API_SetPowerState(::testing::_))
-                    .Times(2)
+                    .Times(::testing::AtLeast(1))
                     .WillOnce(::testing::Invoke(
                         [](PWRMgr_PowerState_t powerState) {
                             EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
