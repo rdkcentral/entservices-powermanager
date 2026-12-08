@@ -111,6 +111,7 @@ The plugin employs a specialized controller pattern with four distinct controlle
 - WPEFramework/Thunder core libraries
 - Plugin framework infrastructure
 - JSON-RPC communication layer
+- OpenTelemetry: `plugin/CMakeLists.txt` requires `${NAMESPACE}OpenTelemetry` and links `${NAMESPACE}OpenTelemetry::${NAMESPACE}OpenTelemetry` privately into the plugin implementation
 
 ### External System Integration
 - **IARM Bus**: System-wide inter-process communication
@@ -140,6 +141,7 @@ The plugin employs a specialized controller pattern with four distinct controlle
 
 ### Logging and Diagnostics
 - Comprehensive logging through UtilsLogging interface
+- OpenTelemetry tracing for deep sleep: `DeepSleepController` initializes tracing on construction and shuts it down on destruction. `enterDeepSleepNow` starts the `DeepSleep Enter` span, and `PowerManagerImplementation::onDeepSleepUserWakeup` starts the `DeepSleep User Wakeup` span.
 - Error reporting and diagnostic information
 - Performance monitoring and metrics collection
 - Debug support for development and troubleshooting
