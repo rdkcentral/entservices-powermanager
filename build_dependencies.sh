@@ -138,6 +138,7 @@ cd $GITHUB_WORKSPACE
 echo "======================================================================================"
 echo "building entservices-helpers"
 cmake -G Ninja -S ../entservices-helpers -B build/entservices-helpers \
+    -DENABLE_OPENTELEMETRY=ON \
     -DEXCEPTIONS_ENABLE=ON \
     -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/install/usr" \
     -DCMAKE_MODULE_PATH="$GITHUB_WORKSPACE/install/tools/cmake" \

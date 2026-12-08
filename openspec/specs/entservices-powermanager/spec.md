@@ -1,21 +1,12 @@
 # entservices-powermanager Specification
 
-## Purpose
+## Overview
 
 The PowerManager Thunder (WPEFramework) plugin is the single authority for device power on RDK entertainment-services platforms. It owns power state transitions, deep sleep, wakeup sources, network standby, thermal protection and reboot requests. Clients reach it through JSON-RPC, COM-RPC (`Exchange::IPowerManager`) or the C client library `libPowerController`. Platform specifics are delegated to HAL contracts.
 
+## Description
+
 This spec records the behaviour **as implemented**. Build flags and RFC values that alter behaviour are called out in the relevant requirements.
-
-Components:
-
-- `PowerManager` is the in-process plugin shell (`PluginHost::IPlugin` and `JSONRPC`).
-- `PowerManagerImplementation` is the out-of-process `IPowerManager` implementation.
-- `PowerController` handles power state, wakeup sources, reboot and deep sleep timer.
-- `DeepSleepController` handles deep sleep entry and wakeup.
-- `ThermalController` handles temperature polling and protective actions.
-- `AckController` handles pre-change acknowledgement.
-- `RebootController` is enabled by `OFFLINE_MAINT_REBOOT`.
-- `Settings` handles persistence.
 
 ## Requirements
 
@@ -545,3 +536,161 @@ The repository SHALL provide L1 unit tests and L2 integration tests for the plug
 - **THEN** L1 tests SHALL cover the PowerManager API, settings, thermal controller and file utilities
 - **AND** L2 tests SHALL exercise the plugin through Thunder
 - **AND** the test builds SHALL define `PLATCO_BOOTTO_STANDBY`, `ENABLE_THERMAL_PROTECTION` and `OFFLINE_MAINT_REBOOT`
+
+## Architecture / Design (if applicable)
+
+- `PowerManager` is the in-process plugin shell (`PluginHost::IPlugin` and `JSONRPC`).
+- `PowerManagerImplementation` is the out-of-process `IPowerManager` implementation.
+- `PowerController` handles power state, wakeup sources, reboot and deep sleep timer.
+- `DeepSleepController` handles deep sleep entry and wakeup.
+- `ThermalController` handles temperature polling and protective actions.
+- `AckController` handles pre-change acknowledgement.
+- `RebootController` is enabled by `OFFLINE_MAINT_REBOOT`.
+- `Settings` handles persistence.
+- Platform-specific hardware access is delegated through power, deep sleep and thermal HAL contracts.
+
+## External Interfaces (if applicable)
+
+- Thunder plugin callsign: `org.rdk.PowerManager`, with JSON-RPC and COM-RPC (`Exchange::IPowerManager`) interfaces.
+- Native clients use the C client library `libPowerController` to wrap the COM-RPC interface.
+- Notifications are exposed through the six interfaces listed under Notification subscription; corresponding JSON-RPC event names and behavior are specified there.
+
+## Performance (if applicable)
+
+- The spec defines timing behavior but no separate latency or throughput targets.
+- The default pre-change acknowledgement timeout is 1 second; DEEP_SLEEP to LIGHT_SLEEP uses a synchronous transition with timeout 0.
+- Deep sleep entry waits 1 second before invoking the HAL and retries `ERROR_ABORTED` after 5 seconds, up to 5 attempts.
+- Thermal monitoring polls every 30 seconds by default, and the optional maintenance reboot heartbeat runs every 300 seconds.
+
+## Security (if applicable)
+
+- Reboot arguments are restricted to letters, digits, spaces, `-`, `_` and `.` before they are passed to the reboot script; empty arguments are allowed.
+- No broader security requirements or threat model are specified here.
+
+## Versioning & Compatibility (if applicable)
+
+- The persistent settings format is V1 with magic `0xFEBEEFAC`; legacy LED fields and padding are retained for backward compatibility and written as zero.
+- The C client library maps enums and error codes one-to-one to the plugin interface.
+- Build-dependent behavior, including `PLATCO_BOOTTO_STANDBY`, `OFFLINE_MAINT_REBOOT`, `ENABLE_THERMAL_PROTECTION` and `MFR_TEMP_CLOCK_READ`, is specified in the relevant requirements.
+
+## Conformance Testing & Validation (if applicable)
+
+- L1 unit tests cover the PowerManager API, settings, thermal controller and file utilities.
+- L2 integration tests exercise the plugin through Thunder.
+- The test build defines `PLATCO_BOOTTO_STANDBY`, `ENABLE_THERMAL_PROTECTION` and `OFFLINE_MAINT_REBOOT`.
+
+## Covered Code
+
+- `plugin/PowerManager.cpp`:
+  - `PowerManager::Initialize`
+  - `PowerManager::Deinitialize`
+  - `PowerManager::Deactivated`
+  - `PowerManager::CallbackRevoked`
+- `plugin/PowerManagerImplementation.cpp`:
+  - `PowerManagerImplementation::Register`
+  - `PowerManagerImplementation::Unregister`
+  - `PowerManagerImplementation::GetPowerState`
+  - `PowerManagerImplementation::SetPowerState`
+  - `PowerManagerImplementation::setDevicePowerState`
+  - `PowerManagerImplementation::GetTemperatureThresholds`
+  - `PowerManagerImplementation::SetTemperatureThresholds`
+  - `PowerManagerImplementation::GetOvertempGraceInterval`
+  - `PowerManagerImplementation::SetOvertempGraceInterval`
+  - `PowerManagerImplementation::GetThermalState`
+  - `PowerManagerImplementation::SetDeepSleepTimer`
+  - `PowerManagerImplementation::GetLastWakeupReason`
+  - `PowerManagerImplementation::GetLastWakeupKeyCode`
+  - `PowerManagerImplementation::GetTimeSinceWakeup`
+  - `PowerManagerImplementation::Reboot`
+  - `PowerManagerImplementation::SetNetworkStandbyMode`
+  - `PowerManagerImplementation::GetNetworkStandbyMode`
+  - `PowerManagerImplementation::SetWakeupSourceConfig`
+  - `PowerManagerImplementation::GetWakeupSourceConfig`
+  - `PowerManagerImplementation::GetPowerStateBeforeReboot`
+  - `PowerManagerImplementation::powerModePreChangeCompletionHandler`
+  - `PowerManagerImplementation::submitPowerModePreChangeEvent`
+  - `PowerManagerImplementation::PowerModePreChangeComplete`
+  - `PowerManagerImplementation::DelayPowerModeChangeBy`
+  - `PowerManagerImplementation::AddPowerModePreChangeClient`
+  - `PowerManagerImplementation::RemovePowerModePreChangeClient`
+  - `PowerManagerImplementation::dispatchPowerModeChangedEvent`
+  - `PowerManagerImplementation::dispatchDeepSleepTimeoutEvent`
+  - `PowerManagerImplementation::dispatchRebootBeginEvent`
+  - `PowerManagerImplementation::dispatchThermalModeChangedEvent`
+  - `PowerManagerImplementation::dispatchNetworkStandbyModeChangedEvent`
+  - `PowerManagerImplementation::onDeepSleepTimerWakeup`
+  - `PowerManagerImplementation::onDeepSleepUserWakeup`
+  - `PowerManagerImplementation::onDeepSleepFailed`
+  - `PowerManagerImplementation::onThermalTemperatureChanged`
+  - `PowerManagerImplementation::onDeepSleepForThermalChange`
+- `plugin/PowerController.cpp`:
+  - `PowerController::init`
+  - `PowerController::SetPowerState`
+  - `PowerController::ActivateDeepSleep`
+  - `PowerController::SetNetworkStandbyMode`
+  - `PowerController::GetNetworkStandbyMode`
+  - `PowerController::SetWakeupSourceConfig`
+  - `PowerController::GetWakeupSourceConfig`
+  - `PowerController::Reboot`
+  - `PowerController::SetDeepSleepTimer`
+  - `PowerController::GetTimeSinceWakeup`
+- `plugin/DeepSleepController.cpp`:
+  - `DeepSleepController::Activate`
+  - `DeepSleepController::Deactivate`
+  - `DeepSleepController::enterDeepSleepDelayed`
+  - `DeepSleepController::enterDeepSleepNow`
+  - `DeepSleepController::deepSleepTimerWakeup`
+  - `DeepSleepController::performActivate`
+  - `DeepSleepController::GetLastWakeupReason`
+  - `DeepSleepController::GetLastWakeupKeyCode`
+- `plugin/ThermalController.cpp`:
+  - `ThermalController::GetThermalState`
+  - `ThermalController::GetTemperatureThresholds`
+  - `ThermalController::SetTemperatureThresholds`
+  - `ThermalController::GetOvertempGraceInterval`
+  - `ThermalController::SetOvertempGraceInterval`
+  - `ThermalController::initializeThermalProtection`
+  - `ThermalController::pollThermalLevels`
+  - `ThermalController::rebootIfNeeded`
+  - `ThermalController::deepSleepIfNeeded`
+  - `ThermalController::declockIfNeeded`
+- `plugin/RebootController.cpp`:
+  - `RebootController::scheduleHeartbeat`
+  - `RebootController::heartbeatMsg`
+- `plugin/Settings.cpp`:
+  - `Settings::Load`
+  - `Settings::Save`
+  - `Settings::initDefaults`
+- `plugin/PowerUtils.cpp`:
+  - `PowerUtils::str`
+  - `PowerUtils::conv`
+- `plugin/hal/PowerImpl.h`:
+  - `hal::power::IPlatform` implementation
+- `plugin/hal/DeepSleepImpl.h`:
+  - `hal::deepsleep::IPlatform` implementation
+- `plugin/hal/ThermalImpl.h`:
+  - `hal::Thermal::IPlatform` implementation
+- `plugin/hal/ThermalMfrImpl.h`:
+  - MFR-based thermal HAL implementation
+- `powercontroller/power_controller.cpp`:
+  - C API lifecycle, connection management, operations and callbacks
+- `Tests/L1Tests/tests/test_PowerManager.cpp`
+- `Tests/L1Tests/tests/test_PowerManagerSettings.cpp`
+- `Tests/L1Tests/tests/test_PowerManagerThermalController.cpp`
+- `Tests/L1Tests/tests/test_UtilsFile.cpp`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`
+
+## Open Queries
+
+- `/tmp/deepSleepWakeupTimer` is described as seconds for activation but minutes when used in wakeup-time computation. Should these usages intentionally interpret the same file differently?
+- Are security requirements beyond reboot-argument validation needed for this specification?
+
+## References
+
+- [Project README](../../../README.md)
+- [Architecture documentation](../../../ARCHITECTURE.md)
+- [Test documentation](../../../Tests/README.md)
+
+## Change History
+
+- [2026-12-06] - openspec-templater - Restructured to match spec template.

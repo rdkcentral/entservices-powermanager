@@ -1,0 +1,334 @@
+# Openspec Coverage Report
+
+**Total Score: 55.42 / 100**
+
+---
+
+## Code to Spec Coverage: 20.42 / 40
+  - Reference Coverage:  4.34 / 20
+    - Covered via spec 'Covered Code' sections: 77 method(s)
+    - Additionally covered via '// Spec:' comments: 0 method(s)
+  - Spec Existence:      10.00 / 10
+  - Spec Completeness:   5.00 / 5  (1/1 specs have all required sections)
+  - No Orphaned Code:    1.08 / 5
+
+### Spec Completeness Detail
+  - ✓ `openspec/specs/entservices-powermanager/spec.md`: all required sections present
+
+## Architecture HLA Specification: 3 / 10
+  - Presence of HLA Spec:             3 / 3
+  - Clarity of Architecture Diagrams: 0 / 3
+  - Component/Module Mapping:         0 / 2
+  - Traceability to Code:             0 / 2
+
+## Performance Specification: 8 / 10
+  - Presence of Performance Spec:  3 / 3
+  - Defined Performance Metrics:   3 / 3
+  - Test Coverage for Performance: 0 / 2
+  - Results & Validation:          2 / 2
+
+## External Interface Specification: 5 / 10
+  - Presence of Interface Spec:  3 / 3
+  - Defined Inputs/Outputs:      0 / 3
+  - Documentation Completeness:  2 / 2
+  - Validation/Examples:         0 / 2
+
+## Security Specification: 6 / 10
+  - Presence of Security Spec: 3 / 3
+  - Threat Model/Analysis:     3 / 3
+  - Security Requirements:     0 / 2
+  - Validation/Testing:        0 / 2
+
+## Versioning & Compatibility: 7 / 10
+  - Presence of Versioning Spec:    3 / 3
+  - Versioning Scheme Defined:      0 / 3
+  - Backward/Forward Compatibility: 2 / 2
+  - Migration/Upgrade Path:         2 / 2
+
+## Conformance Testing Automation and Validation: 6 / 10
+  - Presence of Conformance Tests: 3 / 3
+  - Test Coverage:                 3 / 3
+  - Test Documentation:            0 / 2
+  - Validation Results:            0 / 2
+
+---
+
+## Orphaned Code Methods (not covered by any spec) — 278 total
+- `plugin/ThermalController.h`: `platform`
+- `plugin/ThermalController.h`: `getPowerState`
+- `plugin/ThermalController.h`: `Create`
+- `plugin/RebootController.h`: `graceInterval`
+- `plugin/RebootController.h`: `threshold`
+- `plugin/RebootController.h`: `_graceInterval`
+- `plugin/RebootController.h`: `SetGraceInterval`
+- `plugin/RebootController.h`: `now`
+- `plugin/RebootController.h`: `IsGraceIntervalExceeded`
+- `plugin/RebootController.h`: `SetThreshold`
+- `plugin/RebootController.h`: `IsThresholdExceeded`
+- `plugin/Settings.h`: `InactiveDuration`
+- `plugin/Settings.h`: `SetPowerState`
+- `plugin/Settings.h`: `_lastUpdateTime`
+- `plugin/LambdaJob.h`: `_lambda`
+- `plugin/LambdaJob.h`: `Dispatch`
+- `plugin/LambdaJob.h`: `Create`
+- `plugin/PowerController.h`: `platform`
+- `plugin/PowerController.h`: `GetPowerStateBeforeReboot`
+- `plugin/PowerController.h`: `GetPowerState`
+- `plugin/PowerController.h`: `Create`
+- `plugin/PowerController.cpp`: `isSafeRebootArgument`
+- `plugin/PowerController.cpp`: `std::all_of`
+- `plugin/DeepSleepController.h`: `timeout`
+- `plugin/DeepSleepController.h`: `_isDeepSleepTimeoutSet`
+- `plugin/DeepSleepController.h`: `Elapsed`
+- `plugin/DeepSleepController.h`: `IsDeepSleepInProgress`
+- `plugin/DeepSleepController.h`: `Create`
+- `plugin/DeepSleepController.h`: `requested`
+- `plugin/DeepSleepController.h`: `platform`
+- `plugin/DeepSleepController.h`: `SetTimeout`
+- `plugin/PowerManagerImplementation.cpp`: `PowerManagerImplementation::getWakeupSourceConfig`
+- `plugin/PowerManagerImplementation.cpp`: `PowerManagerImplementation::getPowerState`
+- `plugin/PowerManagerImplementation.cpp`: `PowerManagerImplementation::isWakeupSrcEnabled`
+- `plugin/PowerManagerImplementation.cpp`: `PowerManagerImplementation::setWakeupSourceConfig`
+- `plugin/PowerManagerImplementation.cpp`: `_thermalController`
+- `plugin/PowerManagerImplementation.cpp`: `PowerManagerImplementation::isSyncStateChange`
+- `plugin/PowerManager.h`: `Revoked`
+- `plugin/PowerManager.h`: `OnRebootBegin`
+- `plugin/PowerManager.h`: `OnPowerModeChanged`
+- `plugin/PowerManager.h`: `Dangling`
+- `plugin/PowerManager.h`: `Deactivated`
+- `plugin/PowerManager.h`: `OnNetworkStandbyModeChanged`
+- `plugin/PowerManager.h`: `baseInterface`
+- `plugin/PowerManager.h`: `_parent`
+- `plugin/PowerManager.h`: `Activated`
+- `plugin/PowerManager.h`: `~Notification`
+- `plugin/PowerManager.h`: `OnPowerModePreChange`
+- `plugin/PowerManager.h`: `OnDeepSleepTimeout`
+- `plugin/PowerManager.h`: `OnThermalModeChanged`
+- `plugin/PowerManager.cpp`: `PowerManager::Information`
+- `plugin/PowerManager.cpp`: `_powermanagersNotification`
+- `plugin/DeepSleepController.cpp`: `DeepSleepWakeupSettings::secure_random`
+- `plugin/DeepSleepController.cpp`: `DeepSleepController::isAbortDeepSleepRequested`
+- `plugin/DeepSleepController.cpp`: `DeepSleepController::waitForAbortableDelay`
+- `plugin/DeepSleepController.cpp`: `DeepSleepWakeupSettings::initializeTimeZone`
+- `plugin/DeepSleepController.cpp`: `DeepSleepWakeupSettings::getTZDiffInSec`
+- `plugin/DeepSleepController.cpp`: `_timingMutex`
+- `plugin/DeepSleepController.cpp`: `DeepSleepWakeupSettings::getWakeupTime`
+- `plugin/DeepSleepController.cpp`: `DeepSleepController::read_integer_conf`
+- `plugin/DeepSleepController.cpp`: `DeepSleepController::requestAbortDeepSleep`
+- `plugin/DeepSleepController.cpp`: `DeepSleepController::clearAbortDeepSleep`
+- `plugin/ThermalController.cpp`: `ThermalController::updateRFCStatus`
+- `plugin/ThermalController.cpp`: `ThermalController::isThermalProtectionEnabled`
+- `plugin/ThermalController.cpp`: `if`
+- `plugin/ThermalController.cpp`: `ThermalController::read_ConfigProperty`
+- `plugin/ThermalController.cpp`: `ThermalController::read_ConfigProps`
+- `plugin/ThermalController.cpp`: `ThermalController::str`
+- `plugin/ThermalController.cpp`: `_stopCondition`
+- `plugin/ThermalController.cpp`: `ThermalController::logThermalShutdownReason`
+- `plugin/AckController.h`: `AckAwait`
+- `plugin/AckController.h`: `Schedule`
+- `plugin/AckController.h`: `TransactionId`
+- `plugin/AckController.h`: `revoke`
+- `plugin/AckController.h`: `Ack`
+- `plugin/AckController.h`: `_running`
+- `plugin/AckController.h`: `IsRunning`
+- `plugin/AckController.h`: `Pending`
+- `plugin/AckController.h`: `powerState`
+- `plugin/AckController.h`: `runHandler`
+- `plugin/AckController.h`: `Reschedule`
+- `plugin/PowerManagerImplementation.h`: `_lambda`
+- `plugin/PowerManagerImplementation.h`: `Dispatch`
+- `plugin/PowerManagerImplementation.h`: `Create`
+- `plugin/RebootController.cpp`: `_rfcUpdated`
+- `plugin/RebootController.cpp`: `RebootController::fetchRFCValueInt`
+- `plugin/Settings.cpp`: `Size`
+- `plugin/Settings.cpp`: `Settings::printDetails`
+- `plugin/Settings.cpp`: `conv`
+- `plugin/Settings.cpp`: `Settings::save`
+- `plugin/hal/DeepSleepImpl.h`: `DeepSleepWakeup`
+- `plugin/hal/DeepSleepImpl.h`: `GetLastWakeupKeyCode`
+- `plugin/hal/DeepSleepImpl.h`: `GetLastWakeupReason`
+- `plugin/hal/DeepSleepImpl.h`: `conv`
+- `plugin/hal/DeepSleepImpl.h`: `~DeepSleepImpl`
+- `plugin/hal/DeepSleepImpl.h`: `str`
+- `plugin/hal/DeepSleepImpl.h`: `SetDeepSleep`
+- `plugin/hal/ThermalImpl.h`: `DetemineClockSpeeds`
+- `plugin/hal/ThermalImpl.h`: `GetClockSpeed`
+- `plugin/hal/ThermalImpl.h`: `uint32_compare`
+- `plugin/hal/ThermalImpl.h`: `SetTemperatureThresholds`
+- `plugin/hal/ThermalImpl.h`: `GetTemperature`
+- `plugin/hal/ThermalImpl.h`: `GetTemperatureThresholds`
+- `plugin/hal/ThermalImpl.h`: `SetClockSpeed`
+- `plugin/hal/ThermalImpl.h`: `conv`
+- `plugin/hal/ThermalMfrImpl.h`: `DetemineClockSpeeds`
+- `plugin/hal/ThermalMfrImpl.h`: `GetClockSpeed`
+- `plugin/hal/ThermalMfrImpl.h`: `SetTemperatureThresholds`
+- `plugin/hal/ThermalMfrImpl.h`: `GetTemperature`
+- `plugin/hal/ThermalMfrImpl.h`: `GetTemperatureThresholds`
+- `plugin/hal/ThermalMfrImpl.h`: `SetClockSpeed`
+- `plugin/hal/ThermalMfrImpl.h`: `conv`
+- `plugin/hal/PowerImpl.h`: `GetPowerState`
+- `plugin/hal/PowerImpl.h`: `SetWakeupSrc`
+- `plugin/hal/PowerImpl.h`: `GetWakeupSrc`
+- `plugin/hal/PowerImpl.h`: `SetPowerState`
+- `plugin/hal/PowerImpl.h`: `~PowerImpl`
+- `plugin/hal/PowerImpl.h`: `conv`
+- `plugin/hal/PowerImpl.h`: `str`
+- `powercontroller/power_controller.cpp`: `NotifyRebootBegin`
+- `powercontroller/power_controller.cpp`: `OnRebootBegin`
+- `powercontroller/power_controller.cpp`: `UnRegisterDeepSleepTimeoutCallback`
+- `powercontroller/power_controller.cpp`: `OnNetworkStandbyModeChanged`
+- `powercontroller/power_controller.cpp`: `parsePID`
+- `powercontroller/power_controller.cpp`: `PowerController_RegisterNetworkStandbyModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `Run`
+- `powercontroller/power_controller.cpp`: `NotifyPowerModePreChange`
+- `powercontroller/power_controller.cpp`: `PowerController_GetTemperatureThresholds`
+- `powercontroller/power_controller.cpp`: `userdata`
+- `powercontroller/power_controller.cpp`: `PowerController_RegisterOperationalStateChangeCallback`
+- `powercontroller/power_controller.cpp`: `NotifyPowerModeChanged`
+- `powercontroller/power_controller.cpp`: `PowerController_UnRegisterOperationalStateChangeCallback`
+- `powercontroller/power_controller.cpp`: `UnsubscribeAllNotificationsLocked`
+- `powercontroller/power_controller.cpp`: `NotifyNetworkStandbyModeChanged`
+- `powercontroller/power_controller.cpp`: `PowerController_GetNetworkStandbyMode`
+- `powercontroller/power_controller.cpp`: `_registered`
+- `powercontroller/power_controller.cpp`: `RegisterRebootBeginCallback`
+- `powercontroller/power_controller.cpp`: `PowerController_RegisterDeepSleepTimeoutCallback`
+- `powercontroller/power_controller.cpp`: `UnRegisterNetworkStandbyModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `Init`
+- `powercontroller/power_controller.cpp`: `PowerController_RemovePowerModePreChangeClient`
+- `powercontroller/power_controller.cpp`: `PowerController_GetOvertempGraceInterval`
+- `powercontroller/power_controller.cpp`: `UnregisterThunderNotificationLocked`
+- `powercontroller/power_controller.cpp`: `AddPowerModePreChangeClient`
+- `powercontroller/power_controller.cpp`: `PowerController_GetLastWakeupKeyCode`
+- `powercontroller/power_controller.cpp`: `PowerController_RegisterThermalModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `SetTemperatureThresholds`
+- `powercontroller/power_controller.cpp`: `SetDeepSleepTimer`
+- `powercontroller/power_controller.cpp`: `readPID`
+- `powercontroller/power_controller.cpp`: `PowerController_GetPowerStateBeforeReboot`
+- `powercontroller/power_controller.cpp`: `RegisterNotificationInternalLocked`
+- `powercontroller/power_controller.cpp`: `PowerController_UnRegisterRebootBeginCallback`
+- `powercontroller/power_controller.cpp`: `PowerController_IsOperational`
+- `powercontroller/power_controller.cpp`: `PowerController_Reboot`
+- `powercontroller/power_controller.cpp`: `PowerController_UnRegisterPowerModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `PID`
+- `powercontroller/power_controller.cpp`: `pidChangedCb`
+- `powercontroller/power_controller.cpp`: `Reboot`
+- `powercontroller/power_controller.cpp`: `parseProcessName`
+- `powercontroller/power_controller.cpp`: `UnregisterNotificationInternalLocked`
+- `powercontroller/power_controller.cpp`: `GetOvertempGraceInterval`
+- `powercontroller/power_controller.cpp`: `PowerController_SetNetworkStandbyMode`
+- `powercontroller/power_controller.cpp`: `NotifyThermalModeChanged`
+- `powercontroller/power_controller.cpp`: `UnRegisterThermalModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `PowerController_Connect`
+- `powercontroller/power_controller.cpp`: `handle_inotify_event`
+- `powercontroller/power_controller.cpp`: `RegisterDeepSleepTimeoutCallback`
+- `powercontroller/power_controller.cpp`: `convert`
+- `powercontroller/power_controller.cpp`: `UnRegisterRebootBeginCallback`
+- `powercontroller/power_controller.cpp`: `PowerController_UnRegisterThermalModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `RemovePowerModePreChangeClient`
+- `powercontroller/power_controller.cpp`: `PowerModePreChangeComplete`
+- `powercontroller/power_controller.cpp`: `PowerController_SetTemperatureThresholds`
+- `powercontroller/power_controller.cpp`: `PowerController_Term`
+- `powercontroller/power_controller.cpp`: `trim`
+- `powercontroller/power_controller.cpp`: `systemModeMap`
+- `powercontroller/power_controller.cpp`: `PowerController_GetPowerState`
+- `powercontroller/power_controller.cpp`: `PowerController_SetOvertempGraceInterval`
+- `powercontroller/power_controller.cpp`: `SetPowerState`
+- `powercontroller/power_controller.cpp`: `DelayPowerModeChangeBy`
+- `powercontroller/power_controller.cpp`: `monitorThread`
+- `powercontroller/power_controller.cpp`: `PowerController_RegisterRebootBeginCallback`
+- `powercontroller/power_controller.cpp`: `PowerController_Init`
+- `powercontroller/power_controller.cpp`: `RegisterPowerModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `_thread`
+- `powercontroller/power_controller.cpp`: `Running`
+- `powercontroller/power_controller.cpp`: `_shutdown`
+- `powercontroller/power_controller.cpp`: `Operational`
+- `powercontroller/power_controller.cpp`: `RegisterPowerModePreChangeCallback`
+- `powercontroller/power_controller.cpp`: `thermalTemperatureMap`
+- `powercontroller/power_controller.cpp`: `Instance`
+- `powercontroller/power_controller.cpp`: `PowerController_UnRegisterPowerModePreChangeCallback`
+- `powercontroller/power_controller.cpp`: `UnRegisterCallback`
+- `powercontroller/power_controller.cpp`: `PowerController_UnRegisterNetworkStandbyModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `GetLastWakeupReason`
+- `powercontroller/power_controller.cpp`: `PowerController_UnRegisterDeepSleepTimeoutCallback`
+- `powercontroller/power_controller.cpp`: `isConnected`
+- `powercontroller/power_controller.cpp`: `PowerController_SetPowerState`
+- `powercontroller/power_controller.cpp`: `Count`
+- `powercontroller/power_controller.cpp`: `PowerController_AddPowerModePreChangeClient`
+- `powercontroller/power_controller.cpp`: `SetOvertempGraceInterval`
+- `powercontroller/power_controller.cpp`: `GetPowerState`
+- `powercontroller/power_controller.cpp`: `UnRegisterPowerModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `PowerController_PowerModePreChangeComplete`
+- `powercontroller/power_controller.cpp`: `powerStateMap`
+- `powercontroller/power_controller.cpp`: `RegisterNetworkStandbyModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `GetLastWakeupKeyCode`
+- `powercontroller/power_controller.cpp`: `UnRegisterOperationalStateChangedCallback`
+- `powercontroller/power_controller.cpp`: `UnRegisterPowerModePreChangeCallback`
+- `powercontroller/power_controller.cpp`: `GetPowerStateBeforeReboot`
+- `powercontroller/power_controller.cpp`: `PowerController_GetThermalState`
+- `powercontroller/power_controller.cpp`: `Disconnect`
+- `powercontroller/power_controller.cpp`: `PowerController_RegisterPowerModePreChangeCallback`
+- `powercontroller/power_controller.cpp`: `PowerController_RegisterPowerModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `Connect`
+- `powercontroller/power_controller.cpp`: `RegisterThermalModeChangedCallback`
+- `powercontroller/power_controller.cpp`: `IsActivatedLocked`
+- `powercontroller/power_controller.cpp`: `PowerController_GetLastWakeupReason`
+- `powercontroller/power_controller.cpp`: `PowerController_DelayPowerModeChangeBy`
+- `powercontroller/power_controller.cpp`: `GetThermalState`
+- `powercontroller/power_controller.cpp`: `Stop`
+- `powercontroller/power_controller.cpp`: `baseInterface`
+- `powercontroller/power_controller.cpp`: `AddCallbackLocked`
+- `powercontroller/power_controller.cpp`: `GetNetworkStandbyMode`
+- `powercontroller/power_controller.cpp`: `Term`
+- `powercontroller/power_controller.cpp`: `GetTemperatureThresholds`
+- `powercontroller/power_controller.cpp`: `PowerController_Disconnect`
+- `powercontroller/power_controller.cpp`: `OnDeepSleepTimeout`
+- `powercontroller/power_controller.cpp`: `NotifyDeepSleepTimeout`
+- `powercontroller/power_controller.cpp`: `wakeupReasonMap`
+- `powercontroller/power_controller.cpp`: `OnPowerModeChanged`
+- `powercontroller/power_controller.cpp`: `RegisterCallbackInternal`
+- `powercontroller/power_controller.cpp`: `PowerController_SetDeepSleepTimer`
+- `powercontroller/power_controller.cpp`: `RegisterThunderNotificationLocked`
+- `powercontroller/power_controller.cpp`: `RegisterOperationalStateChangedCallback`
+- `powercontroller/power_controller.cpp`: `_parent`
+- `powercontroller/power_controller.cpp`: `SubscribeAllNotificationsLocked`
+- `powercontroller/power_controller.cpp`: `OnPowerModePreChange`
+- `powercontroller/power_controller.cpp`: `OnThermalModeChanged`
+- `powercontroller/power_controller.cpp`: `SetNetworkStandbyMode`
+- `powercontroller/power_controller.cpp`: `RemoveCallbackLocked`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `OnRebootBegin`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::Test_OvertempGraceInterval`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `OnNetworkStandbyModeChanged`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::Test_TemperatureThresholds`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::Test_PowerStateChange`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `m_event_signalled`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::OnRebootBegin`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::WaitForRequestStatus`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::OnPowerModePreChange`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `baseInterface`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::OnThermalModeChanged`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::Test_WakeupSrcConfig`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::OnPowerModeChanged`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `WaitForRequestStatus`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::OnDeepSleepTimeout`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `OnDeepSleepTimeout`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::Test_PerformReboot`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `OnPowerModeChanged`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::Test_NetworkStandbyMode`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `PowerManager_L2Test::OnNetworkStandbyModeChanged`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `OnPowerModePreChange`
+- `Tests/L2Tests/tests/PowerManager_L2Test.cpp`: `OnThermalModeChanged`
+- `Tests/L1Tests/tests/test_PowerManagerSettings.cpp`: `populateSettingsV1`
+- `Tests/L1Tests/tests/test_PowerManagerSettings.cpp`: `_settingsFile`
+- `Tests/L1Tests/tests/test_PowerManager.cpp`: `reset`
+- `Tests/L1Tests/tests/test_PowerManager.cpp`: `test`
+- `Tests/L1Tests/tests/test_PowerManager.cpp`: `set`
+- `Tests/L1Tests/tests/test_PowerManager.cpp`: `_wakeupSources`
+- `Tests/L1Tests/tests/test_PowerManager.cpp`: `SetUpMocks`
+- `Tests/L1Tests/tests/test_PowerManager.cpp`: `initialPowerState`
+- `Tests/L1Tests/tests/test_PowerManager.cpp`: `SetUpTestSuite`
+- `Tests/L1Tests/tests/test_PowerManager.cpp`: `TearDownMocks`
+- `Tests/L1Tests/tests/test_PowerManager.cpp`: `str`
+- `Tests/L1Tests/tests/test_PowerManagerThermalController.cpp`: `Add`
+- `Tests/L1Tests/tests/test_PowerManagerThermalController.cpp`: `setupDefaultMocks`
+- `Tests/L1Tests/tests/test_PowerManagerThermalController.cpp`: `_count`
+- `Tests/L1Tests/tests/test_PowerManagerThermalController.cpp`: `Wait`
