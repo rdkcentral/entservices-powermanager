@@ -3487,6 +3487,30 @@ TEST_F(TestPowerManager, GetRebootReason_ViaSetPowerStateOff)
     EXPECT_EQ(reason, "OVERHEATING_REBOOT");
 }
 
+#if defined(THERMAL_STATUS_EVENT)
+TEST_F(TestPowerManager, DeepSleepThermalResetWakeup_SetsThermalRebootReason)
+{
+    EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(expectedTimerWakeupHalState()))
+         .WillRepeatedly(::testing::Return(PWRMGR_SUCCESS));
+    powerManagerImpl->onDeepSleepTimerWakeup(0, WakeupReason::WAKEUP_REASON_THERMALRESET);
+
+    string reason;
+    ASSERT_EQ(powerManagerImpl->GetRebootReason(reason), Core::ERROR_NONE);
+    EXPECT_EQ(reason, std::string(PowerUtils::kThermalRebootReason));
+}
+
+TEST_F(TestPowerManager, DeepSleepNonThermalWakeup_DoesNotSetThermalRebootReason)
+{
+    EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(expectedTimerWakeupHalState()))
+         .WillRepeatedly(::testing::Return(PWRMGR_SUCCESS));
+    powerManagerImpl->onDeepSleepTimerWakeup(0, WakeupReason::WAKEUP_REASON_LAN);
+
+    string reason;
+    ASSERT_EQ(powerManagerImpl->GetRebootReason(reason), Core::ERROR_NONE);
+    EXPECT_NE(reason, std::string(PowerUtils::kThermalRebootReason));
+}
+#endif
+
 #if defined(CUSTOM_LGI) && defined(OFFLINE_MAINT_REBOOT)
 TEST_F(TestPowerManager, PoweringOnClearsPendingMaintenanceReboot)
 {
