@@ -32,7 +32,7 @@ The plugin employs a specialized controller pattern with four distinct controlle
    - Continuous temperature monitoring through MFR (Manufacturer) HAL
    - Automatic thermal state management (NORMAL, HIGH, CRITICAL)
    - Emergency thermal protection with automatic power state changes
-   - RFC (Remote Feature Control) integration for thermal thresholds
+   - RFC (Remote Feature Control) integration for thermal thresholds on supported platforms. With `THERMAL_STATUS_EVENT`, HAL/OEM policy owns the thresholds and threshold get/set calls return `ERROR_UNAVAILABLE`.
 
 4. **RebootController**: System reboot and maintenance operations
    - Graceful system restart functionality
@@ -76,8 +76,8 @@ The plugin employs a specialized controller pattern with four distinct controlle
 
 ### Thermal Management Flow
 1. **Continuous Monitoring**: ThermalController polls temperature through MFR HAL
-2. **Threshold Evaluation**: Compare current temperature against configured limits
-3. **State Determination**: Calculate thermal state (NORMAL/HIGH/CRITICAL)
+2. **Threshold Evaluation**: Compare current temperature against configured limits on platforms that do not use `THERMAL_STATUS_EVENT`
+3. **State Determination**: Calculate thermal state (NORMAL/HIGH/CRITICAL). With `THERMAL_STATUS_EVENT`, the MFR HAL supplies the thermal state instead of evaluating thresholds in PowerManager. It reads the SoC/core temperature from sensor 0 and the Wi-Fi (Apollo-v1) or board (Apollo-v2) temperature from sensor 1.
 4. **Emergency Action**: Automatic power state changes for critical thermal conditions
 5. **Event Notification**: Broadcast thermal state changes to registered clients
 
@@ -86,7 +86,7 @@ The plugin employs a specialized controller pattern with four distinct controlle
 2. **Network Integration**: Coordinate with network standby mode settings
 3. **Sleep Preparation**: Prepare system for low-power state
 4. **HAL Integration**: Execute platform-specific deep sleep through DeepSleep HAL
-5. **Wakeup Handling**: Process wakeup events and restore system state
+5. **Wakeup Handling**: Process wakeup events and restore system state. In builds with `CUSTOM_LGI` or `THERMAL_STATUS_EVENT`, a deep-sleep wake reported as `WAKEUP_REASON_THERMALRESET` records `TPS` as the reboot reason.
 
 ## Plugin Framework Integration
 
