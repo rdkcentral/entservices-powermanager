@@ -1010,7 +1010,6 @@ namespace Plugin {
     {
         LOGINFO("OpenTelemetry StartSpan: 'PowerManager DeepSleep Wakeup'");
         auto span = WPEFramework::Telemetry::OpenTelemetry::Instance().StartSpan("PowerManager DeepSleep Wakeup");
-        LOGINFO("OpenTelemetry StartSpan: 'PowerManager DeepSleep Wakeup' returned");
         const auto& traceContext = WPEFramework::Core::JobContext::Instance().TraceContextW3C();
         LOGINFO("TraceContextW3C parent:%s state:%s",
             traceContext.TraceParent().c_str(),
