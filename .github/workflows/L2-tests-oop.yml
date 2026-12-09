@@ -618,7 +618,7 @@ jobs:
           genhtml
           -o coverage
           -t "entservices-testframework coverage"
-          filtered_coverage.info || true
+          filtered_coverage.info
 
       - name: Upload artifacts
         if: ${{ !env.ACT }}
