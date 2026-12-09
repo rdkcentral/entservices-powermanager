@@ -16,7 +16,7 @@ The PowerManager plugin is an enterprise-grade power management solution designe
 - **Real-Time Temperature Monitoring**: Continuous thermal monitoring through manufacturer-specific hardware abstraction layer
 - **Multi-Level Thermal Management**: Three-tier thermal states (NORMAL, HIGH, CRITICAL) with automatic protection responses
 - **Emergency Thermal Response**: Automatic power state changes during critical thermal conditions to prevent hardware damage
-- **Configurable Thermal Thresholds**: Runtime-configurable temperature limits through RFC (Remote Feature Control) system
+- **Configurable Thermal Thresholds**: Runtime-configurable temperature limits through RFC (Remote Feature Control) on supported platforms. On platforms built with `THERMAL_STATUS_EVENT`, manufacturer thermal policy sets the limits instead.
 
 ### Intelligent Deep Sleep Management
 - **Flexible Deep Sleep Control**: Programmable deep sleep timers with network-aware coordination
