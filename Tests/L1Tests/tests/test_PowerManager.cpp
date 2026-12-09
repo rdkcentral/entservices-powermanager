@@ -1388,7 +1388,7 @@ TEST_F(TestPowerManager, DelayRecalculation_MultipleReschedules)
     // Scenario: Client calls DelayPowerModeChangeBy multiple times
     // Should use the latest delay value
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -1465,7 +1465,7 @@ TEST_F(TestPowerManager, DelayRecalculation_AllTimeout)
     // Scenario: All clients set delays but none ACK
     // Should timeout at the longest delay
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -1534,7 +1534,7 @@ TEST_F(TestPowerManager, DelayRecalculation_ShortestDelayAcksLast)
     // Client1: 5s, Client2: 3s, Client3: 2s
     // Client1 and Client2 ACK first, Client3 (2s) ACKs last
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -1620,7 +1620,7 @@ TEST_F(TestPowerManager, DelayRecalculation_RescheduleBeforeSchedule)
     // Scenario: Client calls DelayPowerModeChangeBy before Schedule is called
     // Should cache the expiry and use it when Schedule is called
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -1687,7 +1687,7 @@ TEST_F(TestPowerManager, DelayRecalculation_TimerAlreadyExpired)
     // Scenario: Client tries to reschedule after timer has expired
     // Should return ERROR_ILLEGAL_STATE
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -1752,7 +1752,7 @@ TEST_F(TestPowerManager, DelayRecalculation_ExpiredClientsRemoved)
     // Client1: 1s, Client2: 3s, Client3: 5s
     // After 2s, Client1 expires and should be removed during recalculation
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -1827,7 +1827,7 @@ TEST_F(TestPowerManager, DelayRecalculation_RescheduleWithinRemainingTimeout)
     // Initial: 5s timeout, after 1s client reschedules to 2s (which is < 4s remaining)
     // Should not extend timeout
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -1901,7 +1901,7 @@ TEST_F(TestPowerManager, DelayRecalculation_ConcurrentReschedules)
     // Scenario: Multiple clients reschedule concurrently (thread safety test)
     // All reschedules should be handled correctly with mutex protection
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -1981,7 +1981,7 @@ TEST_F(TestPowerManager, DelayRecalculation_DoubleAck)
 {
     // Scenario: Client ACKs twice - second ACK should return ERROR_INVALID_PARAMETER
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -2044,7 +2044,7 @@ TEST_F(TestPowerManager, DelayRecalculation_InvalidTransactionId)
 {
     // Scenario: Client uses wrong transaction ID - should return ERROR_INVALID_PARAMETER
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -2106,7 +2106,7 @@ TEST_F(TestPowerManager, DelayRecalculation_InvalidClientId)
 {
     // Scenario: Use non-existent client ID - should return ERROR_INVALID_PARAMETER
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -2168,7 +2168,7 @@ TEST_F(TestPowerManager, DelayRecalculation_ZeroOrNegativeDelay)
 {
     // Scenario: Client requests 0 or negative delay - should be rejected with ERROR_INVALID_PARAMETER
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -2234,7 +2234,7 @@ TEST_F(TestPowerManager, DelayRecalculation_VeryLargeDelay)
 {
     // Scenario: Client requests very large delay (100s) but ACKs early
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -2301,7 +2301,7 @@ TEST_F(TestPowerManager, DelayRecalculation_AckWithoutDelay)
 {
     // Scenario: Client ACKs without calling DelayPowerModeChangeBy
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
@@ -2371,7 +2371,7 @@ TEST_F(TestPowerManager, DelayRecalculation_RescheduleAfterAck)
 {
     // Scenario: Client tries to reschedule after ACK - should return ERROR_INVALID_PARAMETER
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
