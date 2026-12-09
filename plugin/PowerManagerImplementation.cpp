@@ -1627,6 +1627,16 @@ namespace Plugin {
 
         LOGINFO(">> Woken up from deep sleep with reason: %d", wakeupReason);
 
+#if defined(CUSTOM_LGI) || defined(THERMAL_STATUS_EVENT)
+        if (wakeupReason == WakeupReason::WAKEUP_REASON_THERMALRESET) {
+            // Deep sleep was interrupted by a critical thermal condition; persist 'TPS' so the reboot is attributed to thermal protection
+            LOGWARN("Deep sleep interrupted by thermal reset, setting reboot reason '%s'", PowerUtils::kThermalRebootReason);
+            _apiLock.Lock();
+            _powerController.SetRebootReason(PowerUtils::kThermalRebootReason);
+            _apiLock.Unlock();
+        }
+#endif
+
         // DeepSleepController::deepSleepTimerWakeup() fires this callback for every non-user wake
         // (including LAN/WiFi/etc.), not only genuine timer expiry. Only consume a wakeup schedule
         // when the platform actually reported a TIMER wakeup, otherwise an unrelated wake occurring
