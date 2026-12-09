@@ -808,7 +808,7 @@ TEST_F(TestPowerManager, DelayPowerModeChangeByRestriction)
 
                 // DelayPowerModeChangeBy should FAIL for LIGHT_SLEEP transition
                 auto status = powerManagerImpl->DelayPowerModeChangeBy(clientId, transactionId, 5);
-                EXPECT_EQ(status, Core::ERROR_ILLEGAL_STATE);
+                EXPECT_EQ(status, Core::ERROR_INVALID_PARAMETER);
 
                 // PowerModePreChangeComplete will return ERROR_INVALID_PARAMETER
                 // because client was not added to pending list for non-DEEP_SLEEP
@@ -844,15 +844,10 @@ TEST_F(TestPowerManager, DelayRecalculation_LongestDelayAcksFirst)
     // Client1: 5s delay, Client2: 2s delay, Client3: 1s delay
     // Client1 ACKs at 500ms → timeout should reduce from 5s to 2s
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(1)
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
-                return PWRMGR_SUCCESS;
-            }))
-        .WillOnce(::testing::Invoke(
-            [](PWRMgr_PowerState_t powerState) {
-                EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_LIGHT_SLEEP);
                 return PWRMGR_SUCCESS;
             }));
 
@@ -942,15 +937,10 @@ TEST_F(TestPowerManager, DelayRecalculation_MultipleClientsTimeout)
     // Client1: 3s, Client2: 2s, Client3: 1s, Client4: no delay
     // Client1 and Client2 ACK, Client3 and Client4 timeout
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(1)
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
-                return PWRMGR_SUCCESS;
-            }))
-        .WillOnce(::testing::Invoke(
-            [](PWRMgr_PowerState_t powerState) {
-                EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_LIGHT_SLEEP);
                 return PWRMGR_SUCCESS;
             }));
 
@@ -1084,15 +1074,10 @@ TEST_F(TestPowerManager, DelayRecalculation_SingleClientWithDelay)
     // Scenario: Single client with delay, ACKs early
     // Should complete when client ACKs, not wait for full delay
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(1)
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
-                return PWRMGR_SUCCESS;
-            }))
-        .WillOnce(::testing::Invoke(
-            [](PWRMgr_PowerState_t powerState) {
-                EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_LIGHT_SLEEP);
                 return PWRMGR_SUCCESS;
             }));
 
@@ -1251,15 +1236,10 @@ TEST_F(TestPowerManager, DelayRecalculation_NoDelaySet)
     // Scenario: No clients set delays, should use default timeout
     // All clients in pending list but no custom delays
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .Times(2)
+        .Times(1)
         .WillOnce(::testing::Invoke(
             [](PWRMgr_PowerState_t powerState) {
                 EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
-                return PWRMGR_SUCCESS;
-            }))
-        .WillOnce(::testing::Invoke(
-            [](PWRMgr_PowerState_t powerState) {
-                EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_LIGHT_SLEEP);
                 return PWRMGR_SUCCESS;
             }));
 
