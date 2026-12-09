@@ -21,8 +21,7 @@
 
 #include <string>
 
-bool isServiceRunning(const std::string& serviceName);
+bool isServiceRunningSDB(const std::string& serviceName);
 
-#define isServiceManagerAvailable() \
-    isServiceRunning("servicemanager.service")
+bool isServiceRunningShell(const std::string& serviceName);
 

@@ -57,9 +57,17 @@ bool PowerManagerFactory::isAidlServiceAvailable(const android::String16 &expect
         return backendTypeIt->second == BackendType::AIDL;
     }
 
+    bool statusSDB =  isServiceRunningSDB("servicemanager.service");
+    bool statusShell =  isServiceRunningShell("servicemanager.service");
+
     if (!mServiceManagerAvailable) {
-        mServiceManagerAvailable = isServiceManagerAvailable();
+        mServiceManagerAvailable = statusSDB || statusShell;
     }
+
+    LOGINFO("ServiceManagerCheck : statusSDB: %s, statusShell: %s, mServiceManagerAvailable: %s",
+        statusSDB ? "true" : "false",
+        statusShell ? "true" : "false",
+        mServiceManagerAvailable ? "true" : "false");
 
     if (mServiceManagerAvailable) {
         backendTypeIt = mBackendType.emplace(serviceName, BackendType::UNKNOWN).first;

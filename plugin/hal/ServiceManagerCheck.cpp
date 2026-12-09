@@ -22,10 +22,9 @@
 #include <cstdlib>
 #include <sys/wait.h>
 
-#if 0
 #include <systemd/sd-bus.h>
 
-bool isServiceRunning(const std::string& serviceName) {
+bool isServiceRunningSDB(const std::string& serviceName) {
     sd_bus* bus = nullptr;
     sd_bus_error error = SD_BUS_ERROR_NULL;
     char* state = nullptr;
@@ -79,9 +78,7 @@ bool isServiceRunning(const std::string& serviceName) {
     return isRunning;
 }
 
-#else
-
-bool isServiceRunning(const std::string& serviceName) {
+bool isServiceRunningShell(const std::string& serviceName) {
     // Warning: Ensure serviceName is sanitized if it comes from untrusted input
     std::string cmd = "systemctl is-active --quiet " + serviceName;
     int status = std::system(cmd.c_str());
@@ -91,5 +88,4 @@ bool isServiceRunning(const std::string& serviceName) {
     }
     return (WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
-#endif
 
