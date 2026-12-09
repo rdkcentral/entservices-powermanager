@@ -77,7 +77,7 @@ add_library(${PLUGIN_IMPLEMENTATION} SHARED
     Settings.cpp
     ThermalController.cpp
     hal/PowerManagerFactory.cpp
-    hal/ServiceManagerCheck.cpp
+    hal/AidlServiceUtility.cpp
 )
 
 include_directories(
