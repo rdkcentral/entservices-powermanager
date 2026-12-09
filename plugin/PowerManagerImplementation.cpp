@@ -78,6 +78,7 @@ namespace Plugin {
     PowerManagerImplementation::~PowerManagerImplementation()
     {
         LOGINFO(">> DTOR <<");
+        _deepSleepController.Shutdown();
     }
 
     Core::hresult PowerManagerImplementation::Configure(PluginHost::IShell* service)
