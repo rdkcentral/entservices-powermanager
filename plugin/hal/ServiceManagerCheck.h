@@ -17,9 +17,12 @@
  * limitations under the License.
 */
 
-#ifndef SERVICEMANAGER_CHECK_H
-#define SERVICEMANAGER_CHECK_H
+#pragma once
 
-bool isServiceManagerAvailable();
+#include <string>
 
-#endif // SERVICEMANAGER_CHECK_H
+bool isServiceRunning(const std::string& serviceName);
+
+#define isServiceManagerAvailable() \
+    isServiceRunning("servicemanager.service")
+

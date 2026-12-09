@@ -45,114 +45,38 @@
 
 using namespace com::rdk::hal::boot;
 using namespace com::rdk::hal::deepsleep;
-static const android::String16 mServiceManagerName("manager");
 
-namespace {
-class HalFactoryUtility {
-    public:
-        enum class BackendType {
-            UNKNOWN,
-            LEGACY,
-            AIDL
-        };
+std::unordered_map<std::string, PowerManagerFactory::BackendType> PowerManagerFactory::mBackendType;
+bool PowerManagerFactory::mServiceManagerAvailable = false;
 
-        static std::unordered_map<std::string, BackendType> mBackendType;
+bool PowerManagerFactory::isAidlServiceAvailable(const android::String16 &expectedServiceName)
+{
+    const std::string serviceName = android::String8(expectedServiceName).string();
+    auto backendTypeIt = mBackendType.find(serviceName);
+    if (backendTypeIt != mBackendType.end()) {
+        return backendTypeIt->second == BackendType::AIDL;
+    }
 
-        static bool isAidlServiceAvailable(const android::String16 &expectedServiceName)
-        {
-            LOGINFO("isAidlServiceAvailable invoked\r\n");
+    if (!mServiceManagerAvailable) {
+        mServiceManagerAvailable = isServiceManagerAvailable();
+    }
 
-            const std::string expectedServiceNameString = android::String8(expectedServiceName).string();
-            auto backendTypeIt = mBackendType.find(expectedServiceNameString);
-
-            if (backendTypeIt != mBackendType.end()) {
-                if (backendTypeIt->second == BackendType::AIDL) {
-                    return true;
-                } else if (backendTypeIt->second == BackendType::LEGACY) {
-                    return false;
-                }
-            } else {
-                backendTypeIt = mBackendType.emplace(expectedServiceNameString, BackendType::UNKNOWN).first;
-            }
-
-            if (!isServiceManagerAvailable()) {
-                LOGINFO("Binder driver not available; falling back to legacy HAL\r\n");
-                backendTypeIt->second = BackendType::LEGACY;
-                return false;
-            }
-
-            android::sp<android::IServiceManager> serviceManager = android::defaultServiceManager();
-            if (serviceManager == nullptr) {
-                LOGERR("isAidlServiceAvailable failed: IServiceManager unavailable\r\n");
-                backendTypeIt->second = BackendType::LEGACY;
-                return false;
-            }
-
-            LOGINFO("Successfully obtained IServiceManager\r\n");
-
-            android::Vector<android::String16> services = serviceManager->listServices();
-            size_t discoveredServiceCount = 0;
-            bool matched = false;
-
-            for (size_t index = 0; index < services.size(); ++index) {
-                if (services[index] != mServiceManagerName) {
-                    ++discoveredServiceCount;
-                }
-            }
-
-            LOGINFO("isAidlServiceAvailable discovered %zu binder services\r\n", discoveredServiceCount);
-            if (discoveredServiceCount == 0) {
-                LOGINFO(
-                    "isAidlServiceAvailable found no binder services beyond the ServiceManager entry while searching for '%s'\r\n",
-                    android::String8(expectedServiceName).string());
-                backendTypeIt->second = BackendType::LEGACY;
-                return false;
-            }
-
-            LOGINFO(
-                "isAidlServiceAvailable inspecting %zu registered binder services for '%s'\r\n",
-                discoveredServiceCount, android::String8(expectedServiceName).string());
-
-            for (size_t index = 0; index < services.size(); ++index) {
-                if (services[index] == mServiceManagerName) {
-                    continue;
-                }
-
-                const android::String8 discoveredServiceName(services[index]);
-                if (services[index] == expectedServiceName) {
-                    matched = true;
-                }
-
-                LOGINFO(
-                    "isAidlServiceAvailable discovered binder service[%zu]='%s'\r\n",
-                    index,
-                    discoveredServiceName.string());
-            }
-
-            if (matched) {
-                LOGINFO(
-                    "isAidlServiceAvailable found AIDL service '%s'\r\n",
-                    android::String8(expectedServiceName).string());
-                backendTypeIt->second = BackendType::AIDL;
-                return true;
-            }
-
-            LOGINFO(
-                "isAidlServiceAvailable did not find AIDL service '%s'\r\n",
-                android::String8(expectedServiceName).string());
-            backendTypeIt->second = BackendType::LEGACY;
-            return false;
-        }
-    };
-    std::unordered_map<std::string, HalFactoryUtility::BackendType> HalFactoryUtility::mBackendType;
+    if (mServiceManagerAvailable) {
+        backendTypeIt = mBackendType.emplace(serviceName, BackendType::UNKNOWN).first;
+        const android::sp<android::IServiceManager> serviceManager = android::defaultServiceManager();
+        const bool available = serviceManager != nullptr && serviceManager->checkService(expectedServiceName) != nullptr;
+        backendTypeIt->second = available ? BackendType::AIDL : BackendType::LEGACY;
+        return available;
+    }
+    return false;
 }
 
 std::shared_ptr<hal::deepsleep::IPlatform> PowerManagerFactory::CreateDeepSleepPlatform()
 {
     // Use AIDL backend if both DeepSleep and Boot AIDL services are available,
     // otherwise fallback to RDKV backend
-    if (HalFactoryUtility::isAidlServiceAvailable(android::String16(IDeepSleep::serviceName().c_str()))
-        && HalFactoryUtility::isAidlServiceAvailable(android::String16(IBoot::serviceName().c_str()))) {
+    if (PowerManagerFactory::isAidlServiceAvailable(android::String16(IDeepSleep::serviceName().c_str()))
+        && PowerManagerFactory::isAidlServiceAvailable(android::String16(IBoot::serviceName().c_str()))) {
         LOGINFO("Using AIDL backend for DeepSleep HAL");
         return std::make_shared<DeepSleepAidlImpl>();
     }
@@ -163,8 +87,8 @@ std::shared_ptr<hal::deepsleep::IPlatform> PowerManagerFactory::CreateDeepSleepP
 
 std::unique_ptr<hal::power::IPlatform> PowerManagerFactory::CreatePowerPlatform()
 {
-    if (HalFactoryUtility::isAidlServiceAvailable(android::String16(IDeepSleep::serviceName().c_str()))
-        && HalFactoryUtility::isAidlServiceAvailable(android::String16(IBoot::serviceName().c_str()))) {
+    if (PowerManagerFactory::isAidlServiceAvailable(android::String16(IDeepSleep::serviceName().c_str()))
+        && PowerManagerFactory::isAidlServiceAvailable(android::String16(IBoot::serviceName().c_str()))) {
         LOGINFO("Using AIDL backend for Power HAL");
         return std::unique_ptr<PowerAidlImpl>(new PowerAidlImpl());
     }
