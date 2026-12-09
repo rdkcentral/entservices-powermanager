@@ -28,6 +28,7 @@
 #include <utility>     // for forward, move
 #include <condition_variable>
 #include <mutex>
+#include <thread>
 
 #include <core/Proxy.h>               // for ProxyType
 #include <core/Trace.h>               // for ASSERT
@@ -130,10 +131,12 @@ class DeepSleepController {
         std::condition_variable cv;
         bool requested;
         bool running;
+        std::thread::id runningThread;
 
         AbortState()
             : requested(false)
             , running(false)
+            , runningThread()
         {
         }
     };

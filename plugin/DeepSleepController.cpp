@@ -267,6 +267,11 @@ void DeepSleepController::Shutdown()
     }
 
     std::unique_lock<std::mutex> lock(_abortState->mutex);
+    if (_abortState->running && _abortState->runningThread == std::this_thread::get_id()) {
+        LOGINFO("Shutdown called from the active deep sleep worker; skipping self-wait");
+        return;
+    }
+
     _abortState->cv.wait(lock, [this]() {
         return !_abortState->running;
     });
@@ -310,6 +315,7 @@ void DeepSleepController::enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> a
     {
         std::lock_guard<std::mutex> lock(_abortState->mutex);
         _abortState->running = true;
+        _abortState->runningThread = std::this_thread::get_id();
     }
 
     struct RunningGuard {
@@ -320,6 +326,7 @@ void DeepSleepController::enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> a
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 state->running = false;
+                state->runningThread = std::thread::id();
             }
             state->cv.notify_all();
         }
