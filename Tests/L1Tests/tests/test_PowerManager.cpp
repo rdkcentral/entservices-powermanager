@@ -3487,6 +3487,26 @@ TEST_F(TestPowerManager, GetRebootReason_ViaSetPowerStateOff)
     EXPECT_EQ(reason, "OVERHEATING_REBOOT");
 }
 
+#if defined(CUSTOM_LGI) || defined(THERMAL_STATUS_EVENT)
+TEST_F(TestPowerManager, DeepSleepThermalResetWakeup_SetsThermalRebootReason)
+{
+    powerManagerImpl->onDeepSleepTimerWakeup(0, WakeupReason::WAKEUP_REASON_THERMALRESET);
+
+    string reason;
+    ASSERT_EQ(powerManagerImpl->GetRebootReason(reason), Core::ERROR_NONE);
+    EXPECT_EQ(reason, PowerUtils::kThermalRebootReason);
+}
+
+TEST_F(TestPowerManager, DeepSleepNonThermalWakeup_DoesNotSetThermalRebootReason)
+{
+    powerManagerImpl->onDeepSleepTimerWakeup(0, WakeupReason::WAKEUP_REASON_LAN);
+
+    string reason;
+    ASSERT_EQ(powerManagerImpl->GetRebootReason(reason), Core::ERROR_NONE);
+    EXPECT_NE(reason, PowerUtils::kThermalRebootReason);
+}
+#endif
+
 #if defined(CUSTOM_LGI) && defined(OFFLINE_MAINT_REBOOT)
 TEST_F(TestPowerManager, PoweringOnClearsPendingMaintenanceReboot)
 {

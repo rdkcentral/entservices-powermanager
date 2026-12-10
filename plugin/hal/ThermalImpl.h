@@ -86,6 +86,12 @@ public:
 
     virtual uint32_t GetTemperatureThresholds(float &tempHigh,float &tempCritical) const override
     {
+#ifdef THERMAL_STATUS_EVENT
+        // Thresholds are owned by the HAL/OEM thermal policy
+        (void)tempHigh;
+        (void)tempCritical;
+        return WPEFramework::Core::ERROR_UNAVAILABLE;
+#else
         uint32_t result = WPEFramework::Core::ERROR_GENERAL;
         int high = 0;
         int critical = 0;
@@ -101,15 +107,23 @@ public:
         LOGINFO("High Temperature: %0.6f, [%d] and Critical Temperature: %0.6f, [%d], response: %u",tempHigh, high, tempCritical, critical,response);
 
         return result;
+#endif
     }
 
     virtual uint32_t SetTemperatureThresholds(float tempHigh,float tempCritical) override
     {
+#ifdef THERMAL_STATUS_EVENT
+        // Thresholds are owned by the HAL/OEM thermal policy
+        (void)tempHigh;
+        (void)tempCritical;
+        return WPEFramework::Core::ERROR_UNAVAILABLE;
+#else
         LOGINFO("Setting High Temperature Threshold as : %0.6f and Critical Temperature Threshold as : %0.6f",tempHigh, tempCritical);
         mfrError_t response = mfrSetTempThresholds(tempHigh,tempCritical);
         uint32_t result = (response == mfrERR_NONE) ?WPEFramework::Core::ERROR_NONE:WPEFramework::Core::ERROR_GENERAL;
 
         return result;
+#endif
     }
 
     virtual uint32_t GetClockSpeed(uint32_t &speed) const override
@@ -211,6 +225,36 @@ public:
 
     virtual uint32_t GetTemperature(ThermalTemperature &curState, float &curTemperature, float &wifiTemperature) const override
     {
+#ifdef THERMAL_STATUS_EVENT
+        // Sensor 0 = SoC/core, sensor 1 = wifi (Apollo-v1) / board (Apollo-v2)
+        mfrThermalState_t thermalState = NORMAL;
+        int socValue   = 0;
+        int boardValue = 0;
+        if (mfrERR_NONE != mfrGetThermalState(&thermalState)
+            || mfrERR_NONE != mfrGetThermalSensorValue(0, &socValue)
+            || mfrERR_NONE != mfrGetThermalSensorValue(1, &boardValue)) {
+            return WPEFramework::Core::ERROR_GENERAL;
+        }
+        switch (thermalState) {
+        case NORMAL:
+            curState = ThermalTemperature::THERMAL_TEMPERATURE_NORMAL;
+            break;
+        case CRITICAL_TEMPERATURE_EXCEEDED:
+            curState = ThermalTemperature::THERMAL_TEMPERATURE_HIGH;
+            break;
+        case CRITICAL_SHUTDOWN_IMMINENT:
+            curState = ThermalTemperature::THERMAL_TEMPERATURE_CRITICAL;
+            break;
+        default:
+            curState = ThermalTemperature::THERMAL_TEMPERATURE_UNKNOWN;
+            LOGINFO("Unknown Thermal Temparature state = %d", thermalState);
+            break;
+        }
+        curTemperature  = socValue;
+        wifiTemperature = boardValue;
+        LOGINFO("Got sensor temperatures SoC:%d Board:%d", socValue, boardValue);
+        return WPEFramework::Core::ERROR_NONE;
+#else
         mfrTemperatureState_t state = mfrTEMPERATURE_NORMAL;
         int temperatureValue        = 0;
         int wifiTempValue           = 0;
@@ -258,6 +302,7 @@ public:
         }
 
         return retValue;
+#endif
     }
 
 #ifdef THERMAL_STATUS_EVENT
