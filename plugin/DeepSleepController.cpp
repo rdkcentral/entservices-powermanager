@@ -50,7 +50,24 @@ using PowerState   = WPEFramework::Exchange::IPowerManager::PowerState;
 using IPlatform    = hal::deepsleep::IPlatform;
 using util         = PowerUtils;
 
-DeepSleepController::DeepSleepController(DeepSleepController&&) = default;
+DeepSleepController::DeepSleepController(DeepSleepController&& other)
+    : _parent(other._parent)
+    , _workerPool(other._workerPool)
+    , _deepsleepStartTime()
+    , _platform(std::move(other._platform))
+    , _deepSleepState(other._deepSleepState)
+    , _deepSleepDelaySec(other._deepSleepDelaySec)
+    , _deepSleepWakeupTimeoutSec(other._deepSleepWakeupTimeoutSec)
+    , _deepSleepDelayJob(std::move(other._deepSleepDelayJob))
+    , _activateJob(std::move(other._activateJob))
+    , _nwStandbyMode(other._nwStandbyMode)
+    , _abortState(std::move(other._abortState))
+    , _timingMutex(std::move(other._timingMutex))
+    , _activateCancelled(std::move(other._activateCancelled))
+{
+    std::lock_guard<std::mutex> lock(*_timingMutex);
+    _deepsleepStartTime = other._deepsleepStartTime;
+}
 std::map<std::string, DeepSleepWakeupSettings::tzValue> DeepSleepWakeupSettings::_maptzValues;
 
 uint32_t DeepSleepWakeupSettings::getTZDiffInSec() const
@@ -226,10 +243,10 @@ uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
         return WPEFramework::Core::ERROR_ILLEGAL_STATE;
     }
 
-    _activateJob = LambdaJob::Create([this, timeOut, nwStandbyMode, abortFlag]() {
-        LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
-        performActivate(timeOut, nwStandbyMode, abortFlag);
-    });
+    _activateJob = LambdaJob::Create(std::bind(
+        static_cast<void (DeepSleepController::*)(uint32_t, bool, std::shared_ptr<std::atomic<bool>>)>(
+            &DeepSleepController::performActivate),
+        this, timeOut, nwStandbyMode, std::move(abortFlag)));
     _workerPool.Submit(_activateJob);
 
     return WPEFramework::Core::ERROR_NONE;
@@ -318,7 +335,7 @@ void DeepSleepController::enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool
     _deepSleepDelayJob.Release();
 
     LOGINFO("Deep Sleep timer expired: entering deep sleep mode");
-    enterDeepSleepNow(abortFlag);
+    enterDeepSleepNow(std::move(abortFlag));
 }
 
 void DeepSleepController::enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag)
@@ -469,16 +486,15 @@ void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode, 
         }
 
         if (_deepSleepDelaySec) {
-            _deepSleepDelayJob = LambdaJob::Create([this, abortFlag]() {
-                enterDeepSleepDelayed(abortFlag);
-            });
+            _deepSleepDelayJob = LambdaJob::Create(std::bind(
+                &DeepSleepController::enterDeepSleepDelayed, this, std::move(abortFlag)));
 
             WPEFramework::Core::WorkerPool::Instance().Schedule(
                 WPEFramework::Core::Time(
                     WPEFramework::Core::Time::Now().Add(_deepSleepDelaySec * 1000)),
                 _deepSleepDelayJob);
         } else {
-            enterDeepSleepNow(abortFlag);
+            enterDeepSleepNow(std::move(abortFlag));
         }
     } else {
         LOGERR("Deep sleep operation is already in progress");
