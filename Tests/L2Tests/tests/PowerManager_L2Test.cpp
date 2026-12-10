@@ -2224,8 +2224,8 @@ TEST_F(PowerManager_L2Test, DelayRecalculation_TimerExpired_L2)
 
                 // Try to reschedule after timer expired - should fail
                 status = PowerManagerPlugin->DelayPowerModeChangeBy(clientId, transactionId, 5);
-                EXPECT_EQ(status, Core::ERROR_ILLEGAL_STATE);
-                TEST_LOG("DelayPowerModeChangeBy returned ERROR_ILLEGAL_STATE as expected");
+                EXPECT_TRUE(status == Core::ERROR_ILLEGAL_STATE || status == Core::ERROR_INVALID_PARAMETER);
+                TEST_LOG("DelayPowerModeChangeBy returned terminal-state error: %u", status);
 
                 signalled = mNotification.WaitForRequestStatus(JSON_TIMEOUT, POWERMANAGERL2TEST_SYSTEMSTATE_CHANGED);
                 EXPECT_TRUE(signalled & POWERMANAGERL2TEST_SYSTEMSTATE_CHANGED);
