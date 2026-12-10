@@ -243,10 +243,10 @@ uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
         return WPEFramework::Core::ERROR_ILLEGAL_STATE;
     }
 
-    _activateJob = LambdaJob::Create(std::bind(
-        static_cast<void (DeepSleepController::*)(uint32_t, bool, std::shared_ptr<std::atomic<bool>>)>(
-            &DeepSleepController::performActivate),
-        this, timeOut, nwStandbyMode, std::move(abortFlag)));
+    _activateJob = LambdaJob::Create([this, timeOut, nwStandbyMode, abortFlag]() {
+        LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
+        performActivate(timeOut, nwStandbyMode, std::move(abortFlag));
+    });
     _workerPool.Submit(_activateJob);
 
     return WPEFramework::Core::ERROR_NONE;
@@ -486,8 +486,9 @@ void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode, 
         }
 
         if (_deepSleepDelaySec) {
-            _deepSleepDelayJob = LambdaJob::Create(std::bind(
-                &DeepSleepController::enterDeepSleepDelayed, this, std::move(abortFlag)));
+            _deepSleepDelayJob = LambdaJob::Create([this, abortFlag]() {
+                enterDeepSleepDelayed(std::move(abortFlag));
+            });
 
             WPEFramework::Core::WorkerPool::Instance().Schedule(
                 WPEFramework::Core::Time(
