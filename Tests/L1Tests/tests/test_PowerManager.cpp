@@ -1318,10 +1318,14 @@ TEST_F(TestPowerManager, DelayRecalculation_MiddleDelayAcksFirst)
     powerManagerImpl->AddPowerModePreChangeClient("client3", clientId3);
 
     Core::ProxyType<PowerModePreChangeEvent> prechangeEvent = Core::ProxyType<PowerModePreChangeEvent>::Create();
+    Core::ProxyType<PowerModeChangedEvent> modeChangedEvent = Core::ProxyType<PowerModeChangedEvent>::Create();
     powerManagerImpl->Register(&(*prechangeEvent));
+    powerManagerImpl->Register(&(*modeChangedEvent));
 
     WaitGroup wg;
     wg.Add(2);  // Wait for both DEEP_SLEEP and LIGHT_SLEEP callbacks
+    WaitGroup stateChangeWg;
+    stateChangeWg.Add();
     int transactionId = 0;
 
     EXPECT_CALL(*prechangeEvent, OnPowerModePreChange(::testing::_, ::testing::_, ::testing::_, ::testing::_))
@@ -1335,6 +1339,19 @@ TEST_F(TestPowerManager, DelayRecalculation_MiddleDelayAcksFirst)
             [&](const PowerState currentState, const PowerState newState, const int txnId, const int stateChangeAfter) {
                 // LIGHT_SLEEP wakeup
                 wg.Done();
+            }));
+
+    EXPECT_CALL(*modeChangedEvent, OnPowerModeChanged(::testing::_, ::testing::_))
+        .Times(2)
+        .WillOnce(::testing::Invoke(
+            [](const PowerState, const PowerState newState) {
+                EXPECT_EQ(newState, PowerState::POWER_STATE_STANDBY_DEEP_SLEEP);
+            }))
+        .WillOnce(::testing::Invoke(
+            [&](const PowerState prevState, const PowerState newState) {
+                EXPECT_EQ(prevState, PowerState::POWER_STATE_STANDBY_DEEP_SLEEP);
+                EXPECT_EQ(newState, PowerState::POWER_STATE_STANDBY_LIGHT_SLEEP);
+                stateChangeWg.Done();
             }));
 
     auto startTime = std::chrono::steady_clock::now();
@@ -1371,6 +1388,7 @@ TEST_F(TestPowerManager, DelayRecalculation_MiddleDelayAcksFirst)
 
     // Wait for both callbacks (DEEP_SLEEP already done, waiting for LIGHT_SLEEP)
     wg.Wait();
+    stateChangeWg.Wait();
 
     PowerState currentState = PowerState::POWER_STATE_UNKNOWN;
     PowerState prevState = PowerState::POWER_STATE_UNKNOWN;
@@ -1381,6 +1399,7 @@ TEST_F(TestPowerManager, DelayRecalculation_MiddleDelayAcksFirst)
     powerManagerImpl->RemovePowerModePreChangeClient(clientId2);
     powerManagerImpl->RemovePowerModePreChangeClient(clientId3);
     powerManagerImpl->Unregister(&(*prechangeEvent));
+    powerManagerImpl->Unregister(&(*modeChangedEvent));
 }
 
 TEST_F(TestPowerManager, DelayRecalculation_MultipleReschedules)
