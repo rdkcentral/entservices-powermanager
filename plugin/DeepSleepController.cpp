@@ -216,11 +216,21 @@ uint32_t DeepSleepController::GetLastWakeupKeyCode(int& keyCode) const
 uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
 {
     LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
+    if (_activateCancelled == nullptr || _abortState == nullptr) {
+        return WPEFramework::Core::ERROR_ILLEGAL_STATE;
+    }
+
     auto abortFlag = _activateCancelled;
-    _workerPool.Submit(LambdaJob::Create([this, timeOut, nwStandbyMode, abortFlag]() {
+    std::lock_guard<std::mutex> lock(_abortState->mutex);
+    if (*abortFlag) {
+        return WPEFramework::Core::ERROR_ILLEGAL_STATE;
+    }
+
+    _activateJob = LambdaJob::Create([this, timeOut, nwStandbyMode, abortFlag]() {
         LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
         performActivate(timeOut, nwStandbyMode, abortFlag);
-    }));
+    });
+    _workerPool.Submit(_activateJob);
 
     return WPEFramework::Core::ERROR_NONE;
 }
@@ -248,8 +258,18 @@ uint32_t DeepSleepController::Deactivate()
 
 void DeepSleepController::Shutdown()
 {
+    if (_activateCancelled == nullptr || _abortState == nullptr) {
+        return;
+    }
+
     *_activateCancelled = true;
     requestAbortDeepSleep();
+
+    if (_activateJob.IsValid()) {
+        _workerPool.Revoke(_activateJob);
+        _activateJob.Release();
+        LOGINFO("DeepSleep activation job cancelled");
+    }
 
     if (_deepSleepDelayJob.IsValid()) {
         _workerPool.Revoke(_deepSleepDelayJob);
