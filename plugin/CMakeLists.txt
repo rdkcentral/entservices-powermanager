@@ -29,6 +29,7 @@ find_package(${NAMESPACE}Definitions REQUIRED)
 find_package(${NAMESPACE}Helpers CONFIG REQUIRED)
 find_package(CompileSettingsDebug CONFIG REQUIRED)
 find_library(PROCPS_LIBRARIES NAMES procps)
+find_package(${NAMESPACE}OpenTelemetry REQUIRED)
 
 find_package(PowerHal)
 find_package(DeepSleepHal)
@@ -138,7 +139,8 @@ target_link_libraries(${PLUGIN_IMPLEMENTATION}
     PRIVATE
         CompileSettingsDebug::CompileSettingsDebug
         ${NAMESPACE}Plugins::${NAMESPACE}Plugins
-        ${NAMESPACE}::${NAMESPACE}Helpers)
+        ${NAMESPACE}::${NAMESPACE}Helpers
+        ${NAMESPACE}OpenTelemetry::${NAMESPACE}OpenTelemetry)
 
 install(TARGETS ${PLUGIN_IMPLEMENTATION}
     DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/${STORAGE_DIRECTORY}/plugins)
