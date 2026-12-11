@@ -60,7 +60,6 @@ The plugin employs a specialized controller pattern with four distinct controlle
 - **DeepSleep HAL**: Low-power mode controls
 - **MFR HAL**: Manufacturer-specific thermal monitoring
 - **IARM Bus**: Inter-Application Resource Manager communication
-- **Device Settings**: Platform configuration interface
 - **RFC API**: Remote feature configuration
 
 ## Data Flow Architecture
@@ -115,7 +114,6 @@ The plugin employs a specialized controller pattern with four distinct controlle
 ### External System Integration
 - **IARM Bus**: System-wide inter-process communication
 - **RFC System**: Remote configuration management
-- **Device Settings**: Platform configuration interface
 - **System Services**: Integration with other system components
 
 ### HAL Interface Requirements
