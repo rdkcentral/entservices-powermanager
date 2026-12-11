@@ -40,6 +40,10 @@ add_library(${TARGET}  SHARED
     power_controller.cpp
 )
 
+# power_controller.cpp does not include Module.h; avoid the default MODULE_NAME=Core,
+# which is not exported by Thunder when built with hidden symbols.
+target_compile_definitions(${TARGET} PRIVATE MODULE_NAME=ClientLibrary_PowerManager)
+
 target_link_libraries(${TARGET}
         PRIVATE
           ${NAMESPACE}Core::${NAMESPACE}Core

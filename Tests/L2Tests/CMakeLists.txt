@@ -23,6 +23,8 @@ set(THUNDER_PORT 9998)
 find_package(${NAMESPACE}Plugins REQUIRED)
 find_package(${NAMESPACE}Core REQUIRED)
 
+set(SRC_FILES ../ModuleName.cpp)
+
 if(PLUGIN_POWERMANAGER)
     set(SRC_FILES ${SRC_FILES} tests/PowerManager_L2Test.cpp)
 endif()
