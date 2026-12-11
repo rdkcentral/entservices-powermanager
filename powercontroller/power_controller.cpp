@@ -841,7 +841,6 @@ private:
     virtual void Operational(const bool upAndRunning) override
     {
         LOGINFO(">>> Callsign: (%s), Operational: %d", callSign, upAndRunning);
-        _internalApiLock.Lock();
 
         // avoid misleading log during shutdown
         if ((upAndRunning && _shutdown) || !_shutdown) {
@@ -874,7 +873,6 @@ private:
                 LOGERR("Unexpected, powerManager just deactivated, but interface already null ?");
             }
         }
-        _internalApiLock.Unlock();
         LOGINFO("<<<");
 
         // avoid notifying operational state changed if shuting down because of Term
