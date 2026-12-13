@@ -549,11 +549,87 @@ The repository SHALL provide L1 unit tests and L2 integration tests for the plug
 - `Settings` handles persistence.
 - Platform-specific hardware access is delegated through power, deep sleep and thermal HAL contracts.
 
+Component layers and the files that implement them:
+
+```
+  Clients (JSON-RPC, COM-RPC, libPowerController)
+        |
+  +--------------------------------------------------------------------+
+  | PowerManager                              plugin/PowerManager.cpp  |  in-process plugin shell
+  +--------------------------------------------------------------------+
+        |  COM-RPC (out-of-process)
+  +--------------------------------------------------------------------+
+  | PowerManagerImplementation   plugin/PowerManagerImplementation.cpp |
+  +--------------------------------------------------------------------+
+        |                |                  |                |
+  PowerController  DeepSleepController  ThermalController  AckController
+  (PowerController (DeepSleepController (ThermalController (AckController.h)
+   .cpp)            .cpp)                .cpp)
+        |   |             |                  |
+  Settings  RebootController                 |
+  (Settings.cpp) (RebootController.cpp)      |
+        |                 |                  |
+  +--------------------------------------------------------------------+
+  | HAL layer   plugin/hal/PowerImpl.h   plugin/hal/DeepSleepImpl.h    |
+  |             plugin/hal/ThermalImpl.h (or hal/ThermalMfrImpl.h)     |
+  +--------------------------------------------------------------------+
+```
+
+Documented relationships between components:
+
+- `PowerManager` (`plugin/PowerManager.cpp`) creates `PowerManagerImplementation` out-of-process, calls it through COM-RPC and forwards its notifications as JSON-RPC events.
+- `PowerManagerImplementation` (`plugin/PowerManagerImplementation.cpp`) owns `PowerController`, `DeepSleepController` and `ThermalController`, and uses `AckController` (`plugin/AckController.h`) to collect pre-change acknowledgements.
+- `PowerController` (`plugin/PowerController.cpp`) uses `Settings` (`plugin/Settings.cpp`) for persistence, calls `DeepSleepController` to enter deep sleep, and uses the power HAL (`plugin/hal/PowerImpl.h`); it owns `RebootController` (`plugin/RebootController.cpp`) when `OFFLINE_MAINT_REBOOT` is defined.
+- `DeepSleepController` (`plugin/DeepSleepController.cpp`) and `ThermalController` (`plugin/ThermalController.cpp`) notify `PowerManagerImplementation` through their `INotification` interfaces; they use `plugin/hal/DeepSleepImpl.h` and `plugin/hal/ThermalImpl.h` (or `plugin/hal/ThermalMfrImpl.h`) respectively.
+- The C library `libPowerController` (`powercontroller/power_controller.cpp`) wraps the COM-RPC interface of `PowerManager` for native clients.
+
 ## External Interfaces (if applicable)
 
 - Thunder plugin callsign: `org.rdk.PowerManager`, with JSON-RPC and COM-RPC (`Exchange::IPowerManager`) interfaces.
 - Native clients use the C client library `libPowerController` to wrap the COM-RPC interface.
 - Notifications are exposed through the six interfaces listed under Notification subscription; corresponding JSON-RPC event names and behavior are specified there.
+
+Operations (COM-RPC signatures in `plugin/PowerManagerImplementation.h`; every operation returns a `Core::hresult` error code, and JSON-RPC method names are the `@text` names declared for the same operations, for example `getPowerState`, `setPowerState` and `reboot`):
+
+```
+GetPowerState(PowerState& currentState, PowerState& prevState)
+SetPowerState(int keyCode, PowerState powerState, string standbyReason)
+GetThermalState(float& temperature)
+GetTemperatureThresholds(float& high, float& critical)
+SetTemperatureThresholds(float high, float critical)
+GetOvertempGraceInterval(int& graceInterval)
+SetOvertempGraceInterval(int graceInterval)
+SetDeepSleepTimer(int timeOut)
+GetLastWakeupReason(WakeupReason& wakeupReason)
+GetLastWakeupKeyCode(int& keycode)
+GetTimeSinceWakeup(TimeSinceWakeup& timeSinceWakeup)
+Reboot(string rebootRequestor, string rebootReasonCustom, string rebootReasonOther)
+SetNetworkStandbyMode(bool standbyMode)
+GetNetworkStandbyMode(bool& standbyMode)
+SetWakeupSourceConfig(IWakeupSourceConfigIterator* wakeupSources)
+GetWakeupSourceConfig(IWakeupSourceConfigIterator*& wakeupSources)
+GetPowerStateBeforeReboot(PowerState& powerStateBeforeReboot)
+PowerModePreChangeComplete(uint32_t clientId, int transactionId)
+DelayPowerModeChangeBy(uint32_t clientId, int transactionId, int delayPeriod)
+AddPowerModePreChangeClient(string clientName, uint32_t& clientId)
+RemovePowerModePreChangeClient(uint32_t clientId)
+```
+
+The C client library exposes the same operations as `PowerController_*` functions that take output pointers and return a `uint32_t` error code (`POWER_CONTROLLER_ERROR_NONE`, `POWER_CONTROLLER_ERROR_GENERAL`, `POWER_CONTROLLER_ERROR_UNAVAILABLE`, `POWER_CONTROLLER_ERROR_NOT_EXIST`), declared in `powercontroller/power_controller.h`.
+
+Usage examples:
+
+```
+JSON-RPC request used by the L2 tests (Tests/L2Tests/tests/PowerManager_L2Test.cpp):
+  method: org.rdk.PowerManager.1.setWakeupSourceConfig
+  params: { "wakeupSources": [ { "wakeupSource": "WIFI", "enabled": true },
+                               { "wakeupSource": "LAN",  "enabled": true } ] }
+
+C client library:
+  PowerController_Init();
+  PowerController_SetPowerState(0, POWER_STATE_STANDBY, "user request");
+  PowerController_Term();
+```
 
 ## Performance (if applicable)
 
@@ -561,15 +637,21 @@ The repository SHALL provide L1 unit tests and L2 integration tests for the plug
 - The default pre-change acknowledgement timeout is 1 second; DEEP_SLEEP to LIGHT_SLEEP uses a synchronous transition with timeout 0.
 - Deep sleep entry waits 1 second before invoking the HAL and retries `ERROR_ABORTED` after 5 seconds, up to 5 attempts.
 - Thermal monitoring polls every 30 seconds by default, and the optional maintenance reboot heartbeat runs every 300 seconds.
+- Timing behavior is exercised by tests: L1 `PowerModePreChangeAckTimeout`, `DeepSleepDelayedTimerWakeup` and `DeepSleepEarlyWakeup` (`Tests/L1Tests/tests/test_PowerManager.cpp`), and L2 `PowerModePreChangeAckTimeout` (`Tests/L2Tests/tests/PowerManager_L2Test.cpp`). There are no benchmarks or latency measurements in the repository.
 
 ## Security (if applicable)
 
 - Reboot arguments are restricted to letters, digits, spaces, `-`, `_` and `.` before they are passed to the reboot script; empty arguments are allowed.
+- Threat addressed: shell command injection through the reboot requestor and reason arguments, which are passed to `rebootNow.sh`.
+- Requirement: `PowerController::Reboot` SHALL return `ERROR_INVALID_PARAMETER` and SHALL NOT start a reboot when any argument contains a character outside that set.
+- Validation: the L1 tests in `Tests/L1Tests/tests/test_PowerManager.cpp` verify `isSafeRebootArgument` accepts alphanumerics, spaces, `-`, `_`, `.` and the empty string, and rejects `;`, `'`, `$(command)` and `|`.
 - No broader security requirements or threat model are specified here.
 
 ## Versioning & Compatibility (if applicable)
 
 - The persistent settings format is V1 with magic `0xFEBEEFAC`; legacy LED fields and padding are retained for backward compatibility and written as zero.
+- The plugin API version is major 1, minor 0, patch 0 (`API_VERSION_NUMBER_MAJOR`, `API_VERSION_NUMBER_MINOR` and `API_VERSION_NUMBER_PATCH` in `plugin/PowerManager.cpp`); JSON-RPC clients address it as `org.rdk.PowerManager.1`.
+- Changes are recorded in `CHANGELOG.md` and `plugin/CHANGELOG.md`; for pull requests into `main` or `release/**` that change files outside `docs/`, `Tests/`, `Tools/` and `.github/`, the `update-changelog-and-api-version.yml` workflow fails when `CHANGELOG.md` is not modified.
 - The C client library maps enums and error codes one-to-one to the plugin interface.
 - Build-dependent behavior, including `PLATCO_BOOTTO_STANDBY`, `OFFLINE_MAINT_REBOOT`, `ENABLE_THERMAL_PROTECTION` and `MFR_TEMP_CLOCK_READ`, is specified in the relevant requirements.
 
@@ -578,102 +660,383 @@ The repository SHALL provide L1 unit tests and L2 integration tests for the plug
 - L1 unit tests cover the PowerManager API, settings, thermal controller and file utilities.
 - L2 integration tests exercise the plugin through Thunder.
 - The test build defines `PLATCO_BOOTTO_STANDBY`, `ENABLE_THERMAL_PROTECTION` and `OFFLINE_MAINT_REBOOT`.
+- How to run: the L1, L2 and L2-OOP suites run in GitHub Actions (`.github/workflows/L1-tests.yml`, `L2-tests.yml` and `L2-tests-oop.yml`, started by `tests-trigger.yml`) and can be run locally with `act`, as described in `Tests/README.md`.
+- Results: the L1 workflow runs `RdkServicesL1Test` with and without valgrind; with coverage enabled it collects results with `lcov`, renders an HTML report with `genhtml` and uploads it as the `artifacts-L1-powermanager` artifact.
 
 ## Covered Code
 
-- `plugin/PowerManager.cpp`:
-  - `PowerManager::Initialize`
-  - `PowerManager::Deinitialize`
-  - `PowerManager::Deactivated`
-  - `PowerManager::CallbackRevoked`
-- `plugin/PowerManagerImplementation.cpp`:
-  - `PowerManagerImplementation::Register`
-  - `PowerManagerImplementation::Unregister`
-  - `PowerManagerImplementation::GetPowerState`
-  - `PowerManagerImplementation::SetPowerState`
-  - `PowerManagerImplementation::setDevicePowerState`
-  - `PowerManagerImplementation::GetTemperatureThresholds`
-  - `PowerManagerImplementation::SetTemperatureThresholds`
-  - `PowerManagerImplementation::GetOvertempGraceInterval`
-  - `PowerManagerImplementation::SetOvertempGraceInterval`
-  - `PowerManagerImplementation::GetThermalState`
-  - `PowerManagerImplementation::SetDeepSleepTimer`
-  - `PowerManagerImplementation::GetLastWakeupReason`
-  - `PowerManagerImplementation::GetLastWakeupKeyCode`
-  - `PowerManagerImplementation::GetTimeSinceWakeup`
-  - `PowerManagerImplementation::Reboot`
-  - `PowerManagerImplementation::SetNetworkStandbyMode`
-  - `PowerManagerImplementation::GetNetworkStandbyMode`
-  - `PowerManagerImplementation::SetWakeupSourceConfig`
-  - `PowerManagerImplementation::GetWakeupSourceConfig`
-  - `PowerManagerImplementation::GetPowerStateBeforeReboot`
-  - `PowerManagerImplementation::powerModePreChangeCompletionHandler`
-  - `PowerManagerImplementation::submitPowerModePreChangeEvent`
-  - `PowerManagerImplementation::PowerModePreChangeComplete`
-  - `PowerManagerImplementation::DelayPowerModeChangeBy`
-  - `PowerManagerImplementation::AddPowerModePreChangeClient`
-  - `PowerManagerImplementation::RemovePowerModePreChangeClient`
-  - `PowerManagerImplementation::dispatchPowerModeChangedEvent`
-  - `PowerManagerImplementation::dispatchDeepSleepTimeoutEvent`
-  - `PowerManagerImplementation::dispatchRebootBeginEvent`
-  - `PowerManagerImplementation::dispatchThermalModeChangedEvent`
-  - `PowerManagerImplementation::dispatchNetworkStandbyModeChangedEvent`
-  - `PowerManagerImplementation::onDeepSleepTimerWakeup`
-  - `PowerManagerImplementation::onDeepSleepUserWakeup`
-  - `PowerManagerImplementation::onDeepSleepFailed`
-  - `PowerManagerImplementation::onThermalTemperatureChanged`
-  - `PowerManagerImplementation::onDeepSleepForThermalChange`
-- `plugin/PowerController.cpp`:
-  - `PowerController::init`
-  - `PowerController::SetPowerState`
-  - `PowerController::ActivateDeepSleep`
-  - `PowerController::SetNetworkStandbyMode`
-  - `PowerController::GetNetworkStandbyMode`
-  - `PowerController::SetWakeupSourceConfig`
-  - `PowerController::GetWakeupSourceConfig`
-  - `PowerController::Reboot`
-  - `PowerController::SetDeepSleepTimer`
-  - `PowerController::GetTimeSinceWakeup`
+- `plugin/AckController.h`:
+  - `Ack`
+  - `AckAwait`
+  - `AckController`
+  - `IsRunning`
+  - `Pending`
+  - `Reschedule`
+  - `Schedule`
+  - `TransactionId`
+  - `powerState`
+  - `revoke`
+  - `runHandler`
+  - `~AckController`
 - `plugin/DeepSleepController.cpp`:
   - `DeepSleepController::Activate`
   - `DeepSleepController::Deactivate`
+  - `DeepSleepController::DeepSleepController`
+  - `DeepSleepController::GetLastWakeupKeyCode`
+  - `DeepSleepController::GetLastWakeupReason`
+  - `DeepSleepController::clearAbortDeepSleep`
+  - `DeepSleepController::deepSleepTimerWakeup`
   - `DeepSleepController::enterDeepSleepDelayed`
   - `DeepSleepController::enterDeepSleepNow`
-  - `DeepSleepController::deepSleepTimerWakeup`
+  - `DeepSleepController::isAbortDeepSleepRequested`
   - `DeepSleepController::performActivate`
-  - `DeepSleepController::GetLastWakeupReason`
-  - `DeepSleepController::GetLastWakeupKeyCode`
-- `plugin/ThermalController.cpp`:
-  - `ThermalController::GetThermalState`
-  - `ThermalController::GetTemperatureThresholds`
-  - `ThermalController::SetTemperatureThresholds`
-  - `ThermalController::GetOvertempGraceInterval`
-  - `ThermalController::SetOvertempGraceInterval`
-  - `ThermalController::initializeThermalProtection`
-  - `ThermalController::pollThermalLevels`
-  - `ThermalController::rebootIfNeeded`
-  - `ThermalController::deepSleepIfNeeded`
-  - `ThermalController::declockIfNeeded`
+  - `DeepSleepController::read_integer_conf`
+  - `DeepSleepController::requestAbortDeepSleep`
+  - `DeepSleepController::waitForAbortableDelay`
+  - `DeepSleepController::~DeepSleepController`
+  - `DeepSleepWakeupSettings::getTZDiffInSec`
+  - `DeepSleepWakeupSettings::getWakeupTime`
+  - `DeepSleepWakeupSettings::initializeTimeZone`
+  - `DeepSleepWakeupSettings::secure_random`
+- `plugin/DeepSleepController.h`:
+  - `AbortState`
+  - `Create`
+  - `DeepSleepWakeupSettings`
+  - `Elapsed`
+  - `IsDeepSleepInProgress`
+  - `SetTimeout`
+  - `platform`
+  - `timeout`
+- `plugin/LambdaJob.h`:
+  - `Create`
+  - `Dispatch`
+  - `LambdaJob`
+- `plugin/PowerController.cpp`:
+  - `PowerController::ActivateDeepSleep`
+  - `PowerController::GetNetworkStandbyMode`
+  - `PowerController::GetTimeSinceWakeup`
+  - `PowerController::GetWakeupSourceConfig`
+  - `PowerController::PowerController`
+  - `PowerController::Reboot`
+  - `PowerController::SetDeepSleepTimer`
+  - `PowerController::SetNetworkStandbyMode`
+  - `PowerController::SetPowerState`
+  - `PowerController::SetWakeupSourceConfig`
+  - `PowerController::init`
+  - `isSafeRebootArgument`
+- `plugin/PowerController.h`:
+  - `Create`
+  - `GetPowerState`
+  - `GetPowerStateBeforeReboot`
+  - `platform`
+- `plugin/PowerManager.cpp`:
+  - `PowerManager::CallbackRevoked`
+  - `PowerManager::Deactivated`
+  - `PowerManager::Deinitialize`
+  - `PowerManager::Information`
+  - `PowerManager::Initialize`
+  - `PowerManager::PowerManager`
+  - `PowerManager::~PowerManager`
+- `plugin/PowerManager.h`:
+  - `Activated`
+  - `Dangling`
+  - `Deactivated`
+  - `Notification`
+  - `OnDeepSleepTimeout`
+  - `OnNetworkStandbyModeChanged`
+  - `OnPowerModeChanged`
+  - `OnPowerModePreChange`
+  - `OnRebootBegin`
+  - `OnThermalModeChanged`
+  - `Revoked`
+  - `baseInterface`
+  - `~Notification`
+- `plugin/PowerManagerImplementation.cpp`:
+  - `PowerManagerImplementation::AddPowerModePreChangeClient`
+  - `PowerManagerImplementation::DelayPowerModeChangeBy`
+  - `PowerManagerImplementation::GetLastWakeupKeyCode`
+  - `PowerManagerImplementation::GetLastWakeupReason`
+  - `PowerManagerImplementation::GetNetworkStandbyMode`
+  - `PowerManagerImplementation::GetOvertempGraceInterval`
+  - `PowerManagerImplementation::GetPowerState`
+  - `PowerManagerImplementation::GetPowerStateBeforeReboot`
+  - `PowerManagerImplementation::GetTemperatureThresholds`
+  - `PowerManagerImplementation::GetThermalState`
+  - `PowerManagerImplementation::GetTimeSinceWakeup`
+  - `PowerManagerImplementation::GetWakeupSourceConfig`
+  - `PowerManagerImplementation::PowerManagerImplementation`
+  - `PowerManagerImplementation::PowerModePreChangeComplete`
+  - `PowerManagerImplementation::Reboot`
+  - `PowerManagerImplementation::Register`
+  - `PowerManagerImplementation::RemovePowerModePreChangeClient`
+  - `PowerManagerImplementation::SetDeepSleepTimer`
+  - `PowerManagerImplementation::SetNetworkStandbyMode`
+  - `PowerManagerImplementation::SetOvertempGraceInterval`
+  - `PowerManagerImplementation::SetPowerState`
+  - `PowerManagerImplementation::SetTemperatureThresholds`
+  - `PowerManagerImplementation::SetWakeupSourceConfig`
+  - `PowerManagerImplementation::Unregister`
+  - `PowerManagerImplementation::dispatchDeepSleepTimeoutEvent`
+  - `PowerManagerImplementation::dispatchNetworkStandbyModeChangedEvent`
+  - `PowerManagerImplementation::dispatchPowerModeChangedEvent`
+  - `PowerManagerImplementation::dispatchRebootBeginEvent`
+  - `PowerManagerImplementation::dispatchThermalModeChangedEvent`
+  - `PowerManagerImplementation::getPowerState`
+  - `PowerManagerImplementation::getWakeupSourceConfig`
+  - `PowerManagerImplementation::isSyncStateChange`
+  - `PowerManagerImplementation::isWakeupSrcEnabled`
+  - `PowerManagerImplementation::onDeepSleepFailed`
+  - `PowerManagerImplementation::onDeepSleepForThermalChange`
+  - `PowerManagerImplementation::onDeepSleepTimerWakeup`
+  - `PowerManagerImplementation::onDeepSleepUserWakeup`
+  - `PowerManagerImplementation::onThermalTemperatureChanged`
+  - `PowerManagerImplementation::powerModePreChangeCompletionHandler`
+  - `PowerManagerImplementation::setDevicePowerState`
+  - `PowerManagerImplementation::setWakeupSourceConfig`
+  - `PowerManagerImplementation::submitPowerModePreChangeEvent`
+  - `PowerManagerImplementation::~PowerManagerImplementation`
+- `plugin/PowerManagerImplementation.h`:
+  - `Create`
+  - `Dispatch`
+  - `LambdaJob`
+  - `~LambdaJob`
+- `plugin/PowerUtils.cpp`:
+  - `PowerUtils::conv`
+  - `PowerUtils::str`
 - `plugin/RebootController.cpp`:
-  - `RebootController::scheduleHeartbeat`
+  - `RebootController::RebootController`
+  - `RebootController::fetchRFCValueInt`
   - `RebootController::heartbeatMsg`
+  - `RebootController::scheduleHeartbeat`
+  - `RebootController::~RebootController`
+- `plugin/RebootController.h`:
+  - `IsGraceIntervalExceeded`
+  - `IsThresholdExceeded`
+  - `SetGraceInterval`
+  - `SetThreshold`
+  - `Threshold`
+  - `graceInterval`
+  - `now`
+  - `threshold`
 - `plugin/Settings.cpp`:
+  - `Load`
+  - `Save`
   - `Settings::Load`
   - `Settings::Save`
   - `Settings::initDefaults`
-- `plugin/PowerUtils.cpp`:
-  - `PowerUtils::str`
-  - `PowerUtils::conv`
-- `plugin/hal/PowerImpl.h`:
-  - `hal::power::IPlatform` implementation
+  - `Settings::printDetails`
+  - `Settings::save`
+  - `Size`
+  - `conv`
+  - `initDefaults`
+- `plugin/Settings.h`:
+  - `InactiveDuration`
+  - `SetDeepSleepTimeout`
+  - `SetNwStandbyMode`
+  - `SetPowerState`
+  - `Settings`
+  - `deepSleepTimeout`
+  - `magic`
+  - `nwStandbyMode`
+  - `powerState`
+  - `powerStateBeforeReboot`
+  - `setMagic`
+  - `setVersion`
+  - `version`
+- `plugin/ThermalController.cpp`:
+  - `ThermalController::GetOvertempGraceInterval`
+  - `ThermalController::GetTemperatureThresholds`
+  - `ThermalController::GetThermalState`
+  - `ThermalController::SetOvertempGraceInterval`
+  - `ThermalController::SetTemperatureThresholds`
+  - `ThermalController::ThermalController`
+  - `ThermalController::declockIfNeeded`
+  - `ThermalController::deepSleepIfNeeded`
+  - `ThermalController::initializeThermalProtection`
+  - `ThermalController::isThermalProtectionEnabled`
+  - `ThermalController::logThermalShutdownReason`
+  - `ThermalController::pollThermalLevels`
+  - `ThermalController::read_ConfigProperty`
+  - `ThermalController::read_ConfigProps`
+  - `ThermalController::rebootIfNeeded`
+  - `ThermalController::str`
+  - `ThermalController::updateRFCStatus`
+  - `ThermalController::~ThermalController`
+- `plugin/ThermalController.h`:
+  - `Create`
+  - `getPowerState`
+  - `platform`
+- `plugin/hal/DeepSleep.h`:
+  - `~IPlatform`
 - `plugin/hal/DeepSleepImpl.h`:
-  - `hal::deepsleep::IPlatform` implementation
+  - `DeepSleepImpl`
+  - `DeepSleepWakeup`
+  - `GetLastWakeupKeyCode`
+  - `GetLastWakeupReason`
+  - `SetDeepSleep`
+  - `conv`
+  - `str`
+  - `~DeepSleepImpl`
+- `plugin/hal/Power.h`:
+  - `~IPlatform`
+- `plugin/hal/PowerImpl.h`:
+  - `GetPowerState`
+  - `GetWakeupSrc`
+  - `PowerImpl`
+  - `SetPowerState`
+  - `SetWakeupSrc`
+  - `conv`
+  - `str`
+  - `~PowerImpl`
+- `plugin/hal/Thermal.h`:
+  - `~IPlatform`
 - `plugin/hal/ThermalImpl.h`:
-  - `hal::Thermal::IPlatform` implementation
+  - `DetemineClockSpeeds`
+  - `GetClockSpeed`
+  - `GetTemperature`
+  - `GetTemperatureThresholds`
+  - `SetClockSpeed`
+  - `SetTemperatureThresholds`
+  - `conv`
+  - `uint32_compare`
 - `plugin/hal/ThermalMfrImpl.h`:
-  - MFR-based thermal HAL implementation
+  - `DetemineClockSpeeds`
+  - `GetClockSpeed`
+  - `GetTemperature`
+  - `GetTemperatureThresholds`
+  - `SetClockSpeed`
+  - `SetTemperatureThresholds`
+  - `conv`
 - `powercontroller/power_controller.cpp`:
-  - C API lifecycle, connection management, operations and callbacks
+  - `AddCallbackLocked`
+  - `AddPowerModePreChangeClient`
+  - `CallbackList`
+  - `Connect`
+  - `Count`
+  - `DeepSleepTimeoutCb`
+  - `DelayPowerModeChangeBy`
+  - `Disconnect`
+  - `GetLastWakeupKeyCode`
+  - `GetLastWakeupReason`
+  - `GetNetworkStandbyMode`
+  - `GetOvertempGraceInterval`
+  - `GetPowerState`
+  - `GetPowerStateBeforeReboot`
+  - `GetTemperatureThresholds`
+  - `GetThermalState`
+  - `Init`
+  - `Instance`
+  - `IsActivatedLocked`
+  - `NetworkStandbyModeChangedCb`
+  - `Notification`
+  - `NotifyDeepSleepTimeout`
+  - `NotifyNetworkStandbyModeChanged`
+  - `NotifyPowerModeChanged`
+  - `NotifyPowerModePreChange`
+  - `NotifyRebootBegin`
+  - `NotifyThermalModeChanged`
+  - `OnDeepSleepTimeout`
+  - `OnNetworkStandbyModeChanged`
+  - `OnPowerModeChanged`
+  - `OnPowerModePreChange`
+  - `OnRebootBegin`
+  - `OnThermalModeChanged`
+  - `Operational`
+  - `OperationalStateChangeCb`
+  - `PIDFileMonitor`
+  - `PowerController`
+  - `PowerController_AddPowerModePreChangeClient`
+  - `PowerController_Connect`
+  - `PowerController_DelayPowerModeChangeBy`
+  - `PowerController_Disconnect`
+  - `PowerController_GetLastWakeupKeyCode`
+  - `PowerController_GetLastWakeupReason`
+  - `PowerController_GetNetworkStandbyMode`
+  - `PowerController_GetOvertempGraceInterval`
+  - `PowerController_GetPowerState`
+  - `PowerController_GetPowerStateBeforeReboot`
+  - `PowerController_GetTemperatureThresholds`
+  - `PowerController_GetThermalState`
+  - `PowerController_Init`
+  - `PowerController_IsOperational`
+  - `PowerController_PowerModePreChangeComplete`
+  - `PowerController_Reboot`
+  - `PowerController_RegisterDeepSleepTimeoutCallback`
+  - `PowerController_RegisterNetworkStandbyModeChangedCallback`
+  - `PowerController_RegisterOperationalStateChangeCallback`
+  - `PowerController_RegisterPowerModeChangedCallback`
+  - `PowerController_RegisterPowerModePreChangeCallback`
+  - `PowerController_RegisterRebootBeginCallback`
+  - `PowerController_RegisterThermalModeChangedCallback`
+  - `PowerController_RemovePowerModePreChangeClient`
+  - `PowerController_SetDeepSleepTimer`
+  - `PowerController_SetNetworkStandbyMode`
+  - `PowerController_SetOvertempGraceInterval`
+  - `PowerController_SetPowerState`
+  - `PowerController_SetTemperatureThresholds`
+  - `PowerController_Term`
+  - `PowerController_UnRegisterDeepSleepTimeoutCallback`
+  - `PowerController_UnRegisterNetworkStandbyModeChangedCallback`
+  - `PowerController_UnRegisterOperationalStateChangeCallback`
+  - `PowerController_UnRegisterPowerModeChangedCallback`
+  - `PowerController_UnRegisterPowerModePreChangeCallback`
+  - `PowerController_UnRegisterRebootBeginCallback`
+  - `PowerController_UnRegisterThermalModeChangedCallback`
+  - `PowerModeChangedCb`
+  - `PowerModePreChangeComplete`
+  - `PowerModePreChangedCb`
+  - `Reboot`
+  - `RebootBeginCb`
+  - `RegisterCallbackInternal`
+  - `RegisterDeepSleepTimeoutCallback`
+  - `RegisterNetworkStandbyModeChangedCallback`
+  - `RegisterNotificationInternalLocked`
+  - `RegisterOperationalStateChangedCallback`
+  - `RegisterPowerModeChangedCallback`
+  - `RegisterPowerModePreChangeCallback`
+  - `RegisterRebootBeginCallback`
+  - `RegisterThermalModeChangedCallback`
+  - `RegisterThunderNotificationLocked`
+  - `RemoveCallbackLocked`
+  - `RemovePowerModePreChangeClient`
+  - `Run`
+  - `Running`
+  - `SetDeepSleepTimer`
+  - `SetNetworkStandbyMode`
+  - `SetOvertempGraceInterval`
+  - `SetPowerState`
+  - `SetTemperatureThresholds`
+  - `Stop`
+  - `SubscribeAllNotificationsLocked`
+  - `Term`
+  - `ThermalModeChangedCb`
+  - `UnRegisterCallback`
+  - `UnRegisterDeepSleepTimeoutCallback`
+  - `UnRegisterNetworkStandbyModeChangedCallback`
+  - `UnRegisterOperationalStateChangedCallback`
+  - `UnRegisterPowerModeChangedCallback`
+  - `UnRegisterPowerModePreChangeCallback`
+  - `UnRegisterRebootBeginCallback`
+  - `UnRegisterThermalModeChangedCallback`
+  - `UnregisterNotificationInternalLocked`
+  - `UnregisterThunderNotificationLocked`
+  - `UnsubscribeAllNotificationsLocked`
+  - `baseInterface`
+  - `convert`
+  - `handle_inotify_event`
+  - `isConnected`
+  - `monitorThread`
+  - `parsePID`
+  - `parseProcessName`
+  - `pidChangedCb`
+  - `powerStateMap`
+  - `readPID`
+  - `systemModeMap`
+  - `thermalTemperatureMap`
+  - `trim`
+  - `wakeupReasonMap`
+  - `~PIDFileMonitor`
+  - `~PowerController`
 - `Tests/L1Tests/tests/test_PowerManager.cpp`
 - `Tests/L1Tests/tests/test_PowerManagerSettings.cpp`
 - `Tests/L1Tests/tests/test_PowerManagerThermalController.cpp`
@@ -694,3 +1057,4 @@ The repository SHALL provide L1 unit tests and L2 integration tests for the plug
 ## Change History
 
 - [2026-12-06] - openspec-templater - Restructured to match spec template.
+- [2026-12-13] - copilot - Replaced Covered Code with every method defined in `plugin/` and `powercontroller/`; added architecture diagram and relationships, operation signatures and examples, security requirement and validation, versioning details, and test and CI documentation.
