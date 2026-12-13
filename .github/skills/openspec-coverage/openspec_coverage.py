@@ -52,7 +52,7 @@ def find_spec_files(exclude_path=None):
     def _scan(directory):
         for root, _, filenames in os.walk(directory):
             for f in filenames:
-                if f.endswith(".md"):
+                if f.endswith(".md") and f != "spec_coverage.md":
                     path = os.path.join(root, f)
                     if excluded_path and os.path.abspath(path) == excluded_path:
                         continue
