@@ -16,7 +16,9 @@ metadata:
 2. **Clarity of Architecture Diagrams (3%)**
   - Are architecture diagrams present and clear?
 3. **Component/Module Mapping (2%)**
-  - Are all major components/modules mapped in the HLA spec?
+  - Components are derived from this repository (classes/structs defined in non-test code, plus the `Class::method` qualifiers in specs' `## Covered Code` sections) — there is no fixed vocabulary.
+  - 1 point: at least two repository components are named in the architecture content.
+  - 1 point: at least one documented relationship — a line that ties a component to a source file that implements it, or two components joined by an arrow or a relationship verb (uses, calls, owns, notifies, ...). File paths do not count as component mentions.
 4. **Traceability to Code (2%)**
   - Is there traceability from HLA components to code modules?
 

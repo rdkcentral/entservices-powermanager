@@ -233,30 +233,254 @@ def scan_code_for_spec_comments(code_files):
 # Code method extraction
 # ---------------------------------------------------------------------------
 
-def extract_methods_from_code(file_path):
-    method_pattern = re.compile(
-        r"^\s*(?:[\w:<>,~*&]+\s+)+([\w:~]+)\s*\([^;{}]*\)\s*"
-        r"(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?(?:\{\s*)?$"
+_NON_FUNCTION_KEYWORDS = {
+    "if", "for", "while", "switch", "catch", "return", "sizeof", "decltype", "else",
+    "do", "throw", "new", "delete", "defined", "alignof", "static_assert", "typeof",
+    "__attribute__", "noexcept", "requires", "try",
+}
+
+
+def _blank_comments_and_literals(text):
+    """Replace comments, string/char literals and preprocessor lines with blanks.
+
+    Newlines are kept so that the result has the same line structure as the input.
+    """
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if c == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif c == "/" and nxt == "*":
+            end = text.find("*/", i + 2)
+            end = n if end == -1 else end + 2
+            out.append("\n" * text.count("\n", i, end))
+            i = end
+        elif c == "R" and nxt == '"' and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            m = re.compile(r'R"([^()\\\s]{0,16})\(').match(text, i)
+            end = text.find(")" + m.group(1) + '"', m.end()) if m else -1
+            if end == -1:
+                out.append(c)
+                i += 1
+            else:
+                end += len(m.group(1)) + 2
+                out.append('""' + "\n" * text.count("\n", i, end))
+                i = end
+        elif c == '"' or (c == "'" and not (i > 0 and text[i - 1].isalnum())):
+            quote = c
+            i += 1
+            while i < n and text[i] != quote and text[i] != "\n":
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+            out.append(quote + quote)
+        else:
+            out.append(c)
+            i += 1
+    stripped = "".join(out)
+
+    # Drop preprocessor directives (including backslash continuations)
+    lines = stripped.split("\n")
+    result = []
+    continued = False
+    for line in lines:
+        if continued or line.lstrip().startswith("#"):
+            continued = line.rstrip().endswith("\\")
+            result.append("")
+        else:
+            result.append(line)
+    return "\n".join(result)
+
+
+def _remove_balanced(text, open_ch, close_ch, start_pattern):
+    """Remove every `start_pattern` match, plus an optional balanced open_ch..close_ch group after it."""
+    regex = re.compile(start_pattern)
+    out = []
+    pos = 0
+    while True:
+        m = regex.search(text, pos)
+        if not m:
+            out.append(text[pos:])
+            break
+        out.append(text[pos:m.start()])
+        j = m.end()
+        k = j
+        while k < len(text) and text[k] in " \t\r\n":
+            k += 1
+        if k < len(text) and text[k] == open_ch:
+            depth = 0
+            while k < len(text):
+                if text[k] == open_ch:
+                    depth += 1
+                elif text[k] == close_ch:
+                    depth -= 1
+                    if depth == 0:
+                        k += 1
+                        break
+                k += 1
+            j = k
+        out.append(" ")
+        pos = j
+    return "".join(out)
+
+
+def _clean_head(head):
+    """Reduce a declaration head to what is needed to recognise it.
+
+    Removes access specifiers, template<...> prefixes and ALL_CAPS macros
+    (e.g. EXTERNAL, BEGIN_INTERFACE_MAP(...), TEST_F(...)).
+    """
+    head = re.sub(r"\b(?:public|private|protected)\s*:(?!:)", " ", head)
+    head = _remove_balanced(head, "<", ">", r"\btemplate\b")
+    head = _remove_balanced(head, "(", ")", r"\b[A-Z][A-Z0-9_]+\b")
+    return head.strip()
+
+
+def _function_name(head):
+    """Return the function name defined by a cleaned head, or None if it is not a function."""
+    op = re.search(
+        r"((?:[A-Za-z_]\w*(?:<[^<>]*>)?\s*::\s*)*)operator\s*(\(\s*\)|\[\s*\]|[^\s\w()]+|[A-Za-z_][\w\s:*&<>]*?)\s*\(",
+        head,
     )
+    if op:
+        return re.sub(r"\s+", "", op.group(1)) + "operator" + re.sub(r"\s+", "", op.group(2))
+
+    paren = angle = 0
+    for k, ch in enumerate(head):
+        if ch == "(" and paren == 0 and angle == 0:
+            break
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren -= 1
+        elif paren == 0 and ch == "<":
+            angle += 1
+        elif paren == 0 and ch == ">" and angle > 0 and head[k - 1] != "-":
+            angle -= 1
+    else:
+        return None
+
+    before = head[:k].rstrip()
+    if "=" in before:
+        return None  # variable initialised by a call or lambda
+    m = re.search(r"((?:[A-Za-z_]\w*(?:<[^<>]*>)?\s*::\s*)*~?[A-Za-z_]\w*)$", before)
+    if not m:
+        return None  # e.g. lambda: `[](...) {`
+    name = re.sub(r"\s+", "", m.group(1))
+    if name.split("::")[-1] in _NON_FUNCTION_KEYWORDS:
+        return None
+    return name
+
+
+def _is_member_brace_init(head):
+    """True when `{` follows a constructor initializer-list entry, e.g. `Foo::Foo() : _a{1}`."""
+    depth = 0
+    seen_params = False
+    for k, ch in enumerate(head):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            seen_params = seen_params or depth == 0
+        elif ch == ":" and seen_params and depth == 0 and head[k - 1:k + 1] != "::" and head[k:k + 2] != "::":
+            tail = head.rstrip()
+            return bool(tail) and (tail[-1].isalnum() or tail[-1] in "_>")
+    return False
+
+
+def _skip_braces(text, i):
+    """Return the index of the `}` matching the `{` at text[i] (or the last index if unbalanced)."""
+    depth = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return n - 1
+
+
+def _scan_source(text):
+    """Return (methods, classes) defined in C/C++ source text.
+
+    `methods` are function names that have a body; `classes` are class/struct/union
+    names that have a body.
+
+    Only namespace/class scope is searched; function bodies are skipped entirely, so
+    control-flow blocks, lambdas and constructor initializer-list entries are never
+    mistaken for methods. Constructors, destructors, operators and multi-line
+    signatures are recognised.
+    """
+    text = _blank_comments_and_literals(text)
     methods = set()
+    classes = set()
+    containers = 0
+    start = 0
+    paren = 0
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "(":
+            paren += 1
+        elif c == ")":
+            paren = max(paren - 1, 0)
+        elif paren:
+            pass  # `;` or `{` inside parentheses do not delimit declarations
+        elif c == ";":
+            start = i + 1
+        elif c == "}":
+            containers = max(containers - 1, 0)
+            start = i + 1
+        elif c == "{":
+            head = _clean_head(text[start:i])
+            if re.search(r"\bnamespace\b", head) and "(" not in head or re.search(r'\bextern\s*""\s*$', head):
+                containers += 1
+                start = i + 1
+            elif re.search(r"\benum\b", head) and "(" not in head:
+                i = _skip_braces(text, i)
+                start = i + 1
+            elif "(" not in head and re.search(r"\b(?:class|struct|union)\b", head):
+                cls = re.search(r"\b(?:class|struct|union)\s+([A-Za-z_]\w*)", head)
+                if cls:
+                    classes.add(cls.group(1))
+                containers += 1
+                start = i + 1
+            else:
+                name = _function_name(head)
+                if name and _is_member_brace_init(head):
+                    i = _skip_braces(text, i)  # initializer-list entry, keep reading the head
+                else:
+                    if name:
+                        methods.add(name)
+                    i = _skip_braces(text, i)
+                    start = i + 1
+        i += 1
+    return methods, classes
+
+
+def extract_methods_from_text(text):
+    """Return the set of function names defined (with a body) in C/C++ source text."""
+    return _scan_source(text)[0]
+
+
+def extract_methods_from_code(file_path):
     try:
         with open(file_path, encoding="utf-8", errors="ignore") as f:
-            lines = f.readlines()
-        for index, line in enumerate(lines):
-            match = method_pattern.match(line)
-            if not match:
-                continue
-            if line.rstrip().endswith("{"):
-                methods.add(match.group(1))
-                continue
-            next_line = index + 1
-            while next_line < len(lines) and not lines[next_line].strip():
-                next_line += 1
-            if next_line < len(lines) and lines[next_line].lstrip().startswith("{"):
-                methods.add(match.group(1))
+            return extract_methods_from_text(f.read())
     except Exception:
-        pass
-    return methods
+        return set()
+
+
+def extract_classes_from_code(file_path):
+    try:
+        with open(file_path, encoding="utf-8", errors="ignore") as f:
+            return _scan_source(f.read())[1]
+    except Exception:
+        return set()
 
 
 # ---------------------------------------------------------------------------
@@ -295,13 +519,108 @@ def _collect_section_content(all_sections_by_spec, *keys):
     return content
 
 
-def score_architecture_hla(all_sections_by_spec):
+_TEST_DIR_NAMES = {"test", "tests", "l1tests", "l2tests"}
+
+# Words that document a relationship between two components on the same line.
+_RELATIONSHIP_CUES = re.compile(
+    r"->|-->|=>|<-|\u2192|\u2190|"
+    r"\b(?:uses?|calls?|invokes?|depends?|delegat\w*|owns?|notif\w*|creates?|wraps?|"
+    r"implements?|registers?|coordinat\w*|drives?|forwards?|communicat\w*|manages?|"
+    r"controls?|triggers?|consumes?|produces?|configures?)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_test_path(path):
+    return any(part.lower() in _TEST_DIR_NAMES for part in re.split(r"[\\/]", path))
+
+
+def derive_components(code_files, spec_coverage):
+    """Return {component_name: set(file_paths)} derived from this repository.
+
+    Components are the classes/structs defined in non-test code, plus the
+    `Class::method` qualifiers used in specs' Covered Code mappings. A component is
+    associated with the files that define it, the files that implement its methods
+    (Covered Code) and the source files named after it.
+    """
+    components = defaultdict(set)
+
+    for f in code_files:
+        if _is_test_path(f):
+            continue
+        for cls in extract_classes_from_code(f):
+            components[cls].add(f)
+
+    for f, methods in spec_coverage.items():
+        for m in methods:
+            if "::" in m:
+                qualifier = m.rsplit("::", 1)[0].split("::")[-1]
+                if qualifier:
+                    components[qualifier].add(f)
+
+    for f in code_files:
+        stem = os.path.splitext(os.path.basename(f))[0]
+        if stem in components and not _is_test_path(f):
+            components[stem].add(f)
+
+    return {name: files for name, files in components.items() if len(name) >= 3}
+
+
+_SOURCE_PATH_PATTERN = re.compile(r"[\w./\\-]+\.(?:cpp|cc|c|hpp|h)\b")
+
+
+def _mentions(text, name):
+    return re.search(r"\b" + re.escape(name) + r"\b", text) is not None
+
+
+def _path_belongs_to(path, files):
+    path = path.replace("\\", "/")
+    for f in files:
+        f = f.replace("\\", "/")
+        if f.endswith(path) or os.path.basename(f) == os.path.basename(path):
+            return True
+    return False
+
+
+def score_component_mapping(content, components):
+    """Component/Module Mapping (2 points), based on this repository's own components.
+
+    1 point  - at least two distinct repository components are named in the architecture content.
+    1 point  - at least one documented relationship: a line that ties a component to a source
+               file that implements it, or two components joined by a relationship cue
+               (an arrow, or verbs such as uses/calls/owns/notifies).
+
+    File paths are not counted as component mentions, so `Foo -> plugin/Bar.cpp` names only Foo.
+    """
+    if not components:
+        return 0
+
+    prose = _SOURCE_PATH_PATTERN.sub(" ", content)
+    named = {name for name in components if _mentions(prose, name)}
+    points = 1 if len(named) >= 2 else 0
+
+    for line in content.splitlines():
+        line_prose = _SOURCE_PATH_PATTERN.sub(" ", line)
+        in_line = [name for name in named if _mentions(line_prose, name)]
+        if not in_line:
+            continue
+        paths = _SOURCE_PATH_PATTERN.findall(line)
+        mapped_to_code = any(_path_belongs_to(p, components[name]) for name in in_line for p in paths)
+        linked = len(in_line) >= 2 and _RELATIONSHIP_CUES.search(line_prose) is not None
+        if mapped_to_code or linked:
+            return points + 1
+    return points
+
+
+def score_architecture_hla(all_sections_by_spec, components=None):
     """Architecture HLA Specification (10%)
 
     1. Presence of HLA Spec         (3%)
     2. Clarity of Architecture      (3%) — diagrams, ascii art, layered descriptions
-    3. Component/Module Mapping     (2%) — named components mapped to code
+    3. Component/Module Mapping     (2%) — repository components named and related (see score_component_mapping)
     4. Traceability to Code         (2%) — explicit file-path references
+
+    `components` is the {name: files} mapping from derive_components().
     """
     content = _collect_section_content(
         all_sections_by_spec,
@@ -315,9 +634,7 @@ def score_architecture_hla(all_sections_by_spec):
         "diagrams": 3 if has_keywords(content, [
             r"─|│|┌|└|sketch|diagram|layer|component|module|high.level|architectural"
         ]) else 0,
-        "mapping": 2 if has_keywords(content, [
-            r"IGateway|IHelper|Transport|SubscriptionManager|gateway|helper|transport"
-        ]) else 0,
+        "mapping": score_component_mapping(content, components or {}),
         "traceability": 2 if has_keywords(content, [
             r"src/|include/|\.cpp\b|\.h\b|transport\.h|gateway\.h|helpers_impl"
         ]) else 0,
@@ -519,7 +836,8 @@ def main(output_path="spec_coverage.md"):
     code_to_spec_score = ref_coverage + spec_existence + spec_completeness + no_orphaned_code
 
     # --- Other categories ---
-    architecture_hla_score, arch_det    = score_architecture_hla(all_sections_by_spec)
+    components = derive_components(code_files, spec_coverage)
+    architecture_hla_score, arch_det    = score_architecture_hla(all_sections_by_spec, components)
     performance_score,      perf_det    = score_performance(all_sections_by_spec)
     external_interface_score, ei_det    = score_external_interfaces(all_sections_by_spec)
     security_score,         sec_det     = score_security(all_sections_by_spec)
