@@ -366,15 +366,16 @@ namespace Plugin {
             const bool isCurrentRequest = (_modeChangeController == expectedController)
                 && expectedController
                 && (expectedController->TransactionId() == transactionId);
-            _apiLock.Unlock();
 
             if (!isCurrentRequest) {
+                _apiLock.Unlock();
                 LOGWARN("Ignoring superseded power state completion, transactionId: %d, newState: %s",
                     transactionId, util::str(newState));
                 return errorCode;
             }
 
             errorCode = _powerController.SetPowerState(keyCode, newState, reason);
+            _apiLock.Unlock();
         }
 
         if (Core::ERROR_NONE != errorCode) {
@@ -389,8 +390,19 @@ namespace Plugin {
         LOGINFO("keyCode: %d, prevState: %s, newState: %s, reason: %s, errorcode: %u", keyCode, util::str(prevState), util::str(newState), reason.c_str(), errorCode);
 
         if (PowerState::POWER_STATE_STANDBY_DEEP_SLEEP == newState) {
-            LOGINFO("newState is DEEP SLEEP, activating deep sleep mode");
-            _powerController.ActivateDeepSleep();
+            std::lock_guard<std::mutex> commitLock(_stateChangeCommitMutex);
+            _apiLock.Lock();
+            const bool isCurrentRequest = (_modeChangeController == expectedController)
+                && expectedController
+                && (expectedController->TransactionId() == transactionId);
+            _apiLock.Unlock();
+
+            if (isCurrentRequest) {
+                LOGINFO("newState is DEEP SLEEP, activating deep sleep mode");
+                _powerController.ActivateDeepSleep();
+            } else {
+                LOGWARN("Skipping DeepSleep activation for superseded transactionId: %d", transactionId);
+            }
         }
 
         return errorCode;
@@ -479,9 +491,6 @@ namespace Plugin {
                     LOGINFO("selfLock Released isSync: na");
                     return Core::ERROR_NONE;
                 }
-                // Deepsleep not in progress, so wakeup from deep sleep
-                LOGINFO("Device wakeup from DEEP_SLEEP to %s", util::str(newState));
-                _deepSleepController.Deactivate();
             }
 
             std::shared_ptr<PreModeChangeController> supersededController;
@@ -515,6 +524,13 @@ namespace Plugin {
                 return Core::ERROR_NONE;
             }
             supersededController.reset();
+
+            if (POWER_STATE_STANDBY_DEEP_SLEEP == currState) {
+                // Replace the active request before waking so an older completion
+                // cannot reactivate DeepSleep after this wake request wins.
+                LOGINFO("Device wakeup from DEEP_SLEEP to %s", util::str(newState));
+                _deepSleepController.Deactivate();
+            }
 
             // Add all clients to ack await list ONLY for DEEP_SLEEP transitions
             // For other transitions (ON, STANDBY, LIGHT_SLEEP), proceed immediately without waiting for ACKs
