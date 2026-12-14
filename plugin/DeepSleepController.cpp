@@ -252,8 +252,7 @@ uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
     _activateJob = LambdaJob::Create([this, timeOut, nwStandbyMode, abortFlag, activationPending, abortState]() {
         LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
         RunningGuard runningGuard(abortState);
-        performActivate(timeOut, nwStandbyMode, std::move(abortFlag));
-        activationPending->store(false);
+        performActivate(timeOut, nwStandbyMode, std::move(abortFlag), std::move(activationPending));
     });
     _workerPool.Submit(_activateJob);
 
@@ -331,6 +330,7 @@ void DeepSleepController::Shutdown()
     _abortState->cv.wait(lock, [this]() {
         return !_abortState->running;
     });
+    _activationPending->store(false);
 }
 
 bool DeepSleepController::read_integer_conf(const char* file_name, uint32_t& val)
@@ -358,7 +358,7 @@ bool DeepSleepController::read_integer_conf(const char* file_name, uint32_t& val
     return ok;
 }
 
-void DeepSleepController::enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool>> abortFlag)
+void DeepSleepController::enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool>> abortFlag, std::shared_ptr<std::atomic<bool>> activationPending)
 {
     RunningGuard runningGuard(_abortState);
     decltype(_deepSleepDelayJob) delayJob;
@@ -369,10 +369,11 @@ void DeepSleepController::enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool
     delayJob.Release();
 
     LOGINFO("Deep Sleep timer expired: entering deep sleep mode");
-    enterDeepSleepNow(std::move(abortFlag), true);
+    enterDeepSleepNow(std::move(abortFlag), true, std::move(activationPending));
 }
 
-void DeepSleepController::enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag, bool alreadyRunning)
+void DeepSleepController::enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag, bool alreadyRunning,
+    std::shared_ptr<std::atomic<bool>> activationPending)
 {
     std::unique_ptr<RunningGuard> runningGuard;
     if (!alreadyRunning) {
@@ -382,11 +383,13 @@ void DeepSleepController::enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> a
     LOGINFO("Enter to Deep sleep Mode..stop Receiver with sleep 1 before DS");
     if (waitForAbortableDelay(std::chrono::seconds(1))) {
         _deepSleepState = DeepSleepState::NotStarted;
+        activationPending->store(false);
         LOGINFO("Deep sleep entry aborted during pre-delay");
         return;
     }
 
     if (*abortFlag) {
+        activationPending->store(false);
         LOGINFO("DeepSleep activation cancelled during pre-sleep delay, aborting");
         return;
     }
@@ -430,18 +433,21 @@ void DeepSleepController::enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> a
 
     if (abortRequested) {
         _deepSleepState = DeepSleepState::NotStarted;
+        activationPending->store(false);
         LOGINFO("Deep sleep retry loop aborted due to deactivate/wakeup request");
         return;
     }
 
     if (failed) {
         LOGERR("Failed to enter deep sleep mode error code: %u", errorCode);
+        activationPending->store(false);
         if (!*abortFlag) {
             _parent.onDeepSleepFailed();
         }
         return;
     }
     LOGINFO("DeepSleep success; performing wakeup action");
+    activationPending->store(false);
     if (userWakeup) {
         LOGINFO("DeeSleep wakeupReason: user action");
         if (!*abortFlag) {
@@ -473,7 +479,8 @@ void DeepSleepController::deepSleepTimerWakeup()
     _parent.onDeepSleepTimerWakeup(_deepSleepWakeupTimeoutSec);
 }
 
-void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode, std::shared_ptr<std::atomic<bool>> abortFlag)
+void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode, std::shared_ptr<std::atomic<bool>> abortFlag,
+    std::shared_ptr<std::atomic<bool>> activationPending)
 {
     LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
     if (!IsDeepSleepInProgress()) {
@@ -505,8 +512,8 @@ void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode, 
         }
 
         if (_deepSleepDelaySec) {
-            auto delayJob = LambdaJob::Create([this, abortFlag]() {
-                enterDeepSleepDelayed(std::move(abortFlag));
+            auto delayJob = LambdaJob::Create([this, abortFlag, activationPending]() {
+                enterDeepSleepDelayed(std::move(abortFlag), std::move(activationPending));
             });
             {
                 std::lock_guard<std::mutex> lock(_deepSleepDelayJobMutex);
@@ -517,9 +524,10 @@ void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode, 
                     delayJob);
             }
         } else {
-            enterDeepSleepNow(std::move(abortFlag));
+            enterDeepSleepNow(std::move(abortFlag), false, std::move(activationPending));
         }
     } else {
+        activationPending->store(false);
         LOGERR("Deep sleep operation is already in progress");
     }
 }
