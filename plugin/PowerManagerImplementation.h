@@ -22,6 +22,7 @@
 #include "Module.h"
 
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 
 #include <com/com.h>
@@ -181,6 +182,7 @@ namespace Plugin {
 
         // lock to guard all apis of PowerManager
         mutable Core::CriticalSection _apiLock;
+        mutable std::mutex _stateChangeCommitMutex;
         // lock to guard all notification from PowerManager to clients and also their callback register & unregister
         mutable Core::CriticalSection _callbackLock;
 
@@ -203,8 +205,10 @@ namespace Plugin {
         void dispatchNetworkStandbyModeChangedEvent(const bool& enabled);
 
         void submitPowerModePreChangeEvent(const PowerState currentState, const PowerState newState, const int transactionId, const int timeOut);
-        void powerModePreChangeCompletionHandler(const int keyCode, PowerState currentState, PowerState powerState, const std::string& reason);
-        Core::hresult setDevicePowerState(const int& keyCode, PowerState currentState, PowerState powerState, const std::string& reason);
+        void powerModePreChangeCompletionHandler(const int keyCode, PowerState currentState, PowerState powerState, const std::string& reason,
+            const std::shared_ptr<PreModeChangeController>& controller, const int transactionId);
+        Core::hresult setDevicePowerState(const int& keyCode, PowerState currentState, PowerState powerState, const std::string& reason,
+            const std::shared_ptr<PreModeChangeController>& expectedController, const int transactionId);
         inline bool isSyncStateChange(PowerState currState, PowerState newState) const;
 
         // DeepSleepController::INotification
