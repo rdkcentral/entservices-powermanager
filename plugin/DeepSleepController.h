@@ -157,8 +157,8 @@ class DeepSleepController {
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 state->runningThread = std::thread::id();
+                state->running.store(false);
             }
-            state->running.store(false);
             state->cv.notify_all();
         }
     };
