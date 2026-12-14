@@ -233,15 +233,15 @@ public:
 
 private:
     bool read_integer_conf(const char* file_name, uint32_t& val);
-    void enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool>> abortFlag);
-    void enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag, bool alreadyRunning = false);
+    void enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool>> abortFlag, std::shared_ptr<std::atomic<bool>> activationPending);
+    void enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag, bool alreadyRunning, std::shared_ptr<std::atomic<bool>> activationPending);
     void deepSleepTimerWakeup();
-    void performActivate(uint32_t timeOut, bool nwStandbyMode);
     bool waitForAbortableDelay(const std::chrono::seconds& delay);
     void requestAbortDeepSleep();
     void clearAbortDeepSleep();
     bool isAbortDeepSleepRequested();
-    void performActivate(uint32_t timeOut, bool nwStandbyMode, std::shared_ptr<std::atomic<bool>> abortFlag);
+    void performActivate(uint32_t timeOut, bool nwStandbyMode, std::shared_ptr<std::atomic<bool>> abortFlag,
+        std::shared_ptr<std::atomic<bool>> activationPending);
 
 private:
     INotification& _parent;

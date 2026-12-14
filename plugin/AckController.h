@@ -98,6 +98,7 @@ public:
      */
     void AckAwait(const uint32_t clientId)
     {
+        std::lock_guard<std::mutex> lock(_mutex);
         _pending.insert(clientId);
         LOGINFO("PowerManager: Append clientId: %u, transactionId: %d, pending: %d", clientId, _transactionId, int(_pending.size()));
     }
