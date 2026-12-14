@@ -62,10 +62,10 @@ DeepSleepController::DeepSleepController(DeepSleepController&& other)
     , _activateJob(std::move(other._activateJob))
     , _nwStandbyMode(other._nwStandbyMode)
     , _abortState(std::move(other._abortState))
-    , _timingMutex(std::move(other._timingMutex))
+    , _timingMutex(other._timingMutex)
     , _activateCancelled(std::move(other._activateCancelled))
 {
-    std::lock_guard<std::mutex> lock(*_timingMutex);
+    std::lock_guard<std::mutex> lock(*other._timingMutex);
     _deepsleepStartTime = other._deepsleepStartTime;
 }
 std::map<std::string, DeepSleepWakeupSettings::tzValue> DeepSleepWakeupSettings::_maptzValues;
@@ -280,11 +280,18 @@ void DeepSleepController::Shutdown()
         return;
     }
 
+    bool wakeupRequired = false;
     {
         std::lock_guard<std::mutex> lock(_abortState->mutex);
         *_activateCancelled = true;
+        wakeupRequired = _abortState->running && _abortState->runningThread != std::this_thread::get_id();
     }
     requestAbortDeepSleep();
+
+    if (wakeupRequired) {
+        const uint32_t errorCode = platform().DeepSleepWakeup();
+        LOGINFO("DeepSleep shutdown wakeup requested, errorCode: %u", errorCode);
+    }
 
     if (_activateJob.IsValid()) {
         _workerPool.Revoke(_activateJob);

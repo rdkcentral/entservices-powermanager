@@ -29,6 +29,7 @@
 #include "PowerManagerMock.h"
 #include "PowerManagerHalMock.h"
 #include "MfrMock.h"
+#include "AckController.h"
 
 #define JSON_TIMEOUT   (1000)
 #define TEST_LOG(x, ...) fprintf(stderr, "\033[1;32m[%s:%d](%s)<PID:%d><TID:%d>" x "\n\033[0m", __FILE__, __LINE__, __FUNCTION__, getpid(), gettid(), ##__VA_ARGS__); fflush(stderr);
@@ -802,9 +803,6 @@ TEST_F(PowerManager_L2Test, deepSleepOnThermalChange)
 
                 signalled = mNotification.WaitForRequestStatus(JSON_TIMEOUT * 3, POWERMANAGERL2TEST_SYSTEMSTATE_CHANGED);
                 EXPECT_TRUE(signalled & POWERMANAGERL2TEST_SYSTEMSTATE_CHANGED);
-
-                // Add delay to allow all pending state transitions to complete
-                std::this_thread::sleep_for(std::chrono::seconds(2));
 
                 PowerManagerPlugin->Unregister(mNotification.baseInterface<Exchange::IPowerManager::IRebootNotification>());
                 PowerManagerPlugin->Unregister(mNotification.baseInterface<Exchange::IPowerManager::IModePreChangeNotification>());
@@ -2054,12 +2052,11 @@ TEST_F(PowerManager_L2Test, DelayRecalculation_FourClientsTimeout_L2)
 
 /******************************************************
 ** Test: DelayRecalculation_RescheduleBeforeSchedule_L2
-** Description: Verify reschedule called before Schedule (async PreChange notification)
+** Description: Verify pre-schedule expiry caching and the RPC integration path
 ** Scenario:
 ** 1. Register 2 clients for pre-change notifications
-** 2. Client calls DelayPowerModeChangeBy in PreChange notification (before Schedule)
-** 3. Both clients ACK immediately
-** Expected: Expiry cached and used correctly, completes quickly
+** 2. Verify Reschedule before Schedule directly on AckController
+** 3. Exercise DelayPowerModeChangeBy through the asynchronous RPC path
 *******************************************************/
 TEST_F(PowerManager_L2Test, DelayRecalculation_RescheduleBeforeSchedule_L2)
 {
@@ -2093,6 +2090,34 @@ TEST_F(PowerManager_L2Test, DelayRecalculation_RescheduleBeforeSchedule_L2)
 
             if (PowerManagerPlugin)
             {
+                auto controller = std::make_shared<AckController>(PowerState::POWER_STATE_STANDBY_DEEP_SLEEP);
+                const int controllerTransactionId = controller->TransactionId();
+                controller->AckAwait(1);
+
+                EXPECT_EQ(controller->Reschedule(1, controllerTransactionId, 200), Core::ERROR_NONE);
+
+                std::mutex timeoutMutex;
+                std::condition_variable timeoutCv;
+                bool timeoutCompleted = false;
+                const auto controllerStartTime = std::chrono::steady_clock::now();
+                controller->Schedule(50, [&](const bool isTimedout, const bool isRevoked) {
+                    EXPECT_TRUE(isTimedout);
+                    EXPECT_FALSE(isRevoked);
+                    {
+                        std::lock_guard<std::mutex> lock(timeoutMutex);
+                        timeoutCompleted = true;
+                    }
+                    timeoutCv.notify_one();
+                });
+                {
+                    std::unique_lock<std::mutex> lock(timeoutMutex);
+                    timeoutCv.wait(lock, [&timeoutCompleted]() { return timeoutCompleted; });
+                }
+
+                const auto controllerElapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - controllerStartTime).count();
+                EXPECT_GE(controllerElapsed, 100);
+
                 uint32_t clientId1 = 0, clientId2 = 0;
                 uint32_t status = PowerManagerPlugin->AddPowerModePreChangeClient("l2-client1", clientId1);
                 EXPECT_EQ(status, Core::ERROR_NONE);
@@ -2120,7 +2145,7 @@ TEST_F(PowerManager_L2Test, DelayRecalculation_RescheduleBeforeSchedule_L2)
                 int transactionId = mNotification.GetTransactionId();
                 TEST_LOG("Received transactionId: %d", transactionId);
 
-                // Client1 calls DelayPowerModeChangeBy (may be before Schedule completes)
+                // Exercise DelayPowerModeChangeBy through the asynchronous RPC path.
                 status = PowerManagerPlugin->DelayPowerModeChangeBy(clientId1, transactionId, 3);
                 EXPECT_EQ(status, Core::ERROR_NONE);
 
