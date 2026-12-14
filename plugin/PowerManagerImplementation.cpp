@@ -948,13 +948,14 @@ namespace Plugin {
 
         LOGINFO(">> clientId: %u, transactionId: %d", clientId, transactionId);
 
+        std::shared_ptr<PreModeChangeController> modeChangeController;
         _apiLock.Lock();
-
-        if (_modeChangeController) {
-            errorCode = _modeChangeController->Ack(clientId, transactionId);
-        }
-
+        modeChangeController = _modeChangeController;
         _apiLock.Unlock();
+
+        if (modeChangeController) {
+            errorCode = modeChangeController->Ack(clientId, transactionId);
+        }
 
         LOGINFO("<< errorcode: %u", errorCode);
 
