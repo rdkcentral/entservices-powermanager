@@ -558,11 +558,12 @@ namespace Plugin {
         std::list<Exchange::IPowerManager::IModePreChangeNotification*> notificationsCopy;
         _callbackLock.Lock();
         notificationsCopy = _preModeChangeNotifications;
+        for (auto* notification : notificationsCopy) {
+            notification->AddRef();
+        }
         _callbackLock.Unlock();
         
         for (auto& notification : notificationsCopy) {
-            // AddRef to keep notification alive during async callback execution
-            notification->AddRef();
             Core::IWorkerPool::Instance().Submit(
                 PowerManagerImplementation::LambdaJob::Create(this,
                     [notification, currentState, newState, transactionId, timeOut]() {
