@@ -548,14 +548,19 @@ namespace Plugin {
             //  1. Caller thread if timeout `0`
             //  2. Caller thread if all clients have acknowledged for power state transition even before `Schedule` gets called
             //  3. ACK TIMER thread if `Schedule` timed-out
-            //     - To avoid race conditions in this usecase, take `_apiLock` to run completion handler
+            //     - Completion validates the controller and transaction before committing the state
             //  4. Caller thread of last acknowledging client
+            const std::weak_ptr<PreModeChangeController> weakModeChangeController = modeChangeController;
             modeChangeController->Schedule(timeOut * 1000,
-                [this, keyCode, currState, newState, reason, isSync, modeChangeController, transactionId](bool isTimedout, bool isAborted) mutable {
+                [this, keyCode, currState, newState, reason, isSync, weakModeChangeController, transactionId](bool isTimedout, bool isAborted) mutable {
                     LOGINFO(">> CompletionHandler isTimedout: %d, isAborted: %d", isTimedout, isAborted);
 
                     if (!isAborted) {
-                        powerModePreChangeCompletionHandler(keyCode, currState, newState, reason, modeChangeController, transactionId);
+                        if (const auto modeChangeController = weakModeChangeController.lock()) {
+                            powerModePreChangeCompletionHandler(keyCode, currState, newState, reason, modeChangeController, transactionId);
+                        } else {
+                            LOGWARN("modeChangeController was already deleted, do not process CompletionHandler");
+                        }
                     } else {
                         LOGWARN("modeChangeController was already deleted, do not process CompletionHandler");
                     }
@@ -1074,6 +1079,7 @@ namespace Plugin {
 
         LOGINFO(">> clientId: %d", clientId);
 
+        std::shared_ptr<PreModeChangeController> modeChangeController;
         _apiLock.Lock();
 
         auto it = _modeChangeClients.find(clientId);
@@ -1081,15 +1087,17 @@ namespace Plugin {
         if (it != _modeChangeClients.end()) {
             clientName = it->second;
             _modeChangeClients.erase(it);
-
-            // self-ack if called while power mode change is in progress
-            if (_modeChangeController) {
-                _modeChangeController->Ack(clientId);
-            }
+            modeChangeController = _modeChangeController;
             errorCode = Core::ERROR_NONE;
         }
 
         _apiLock.Unlock();
+
+        // self-ack if called while power mode change is in progress; Ack() may invoke
+        // the completion handler, so do not call it while holding _apiLock.
+        if (modeChangeController) {
+            modeChangeController->Ack(clientId);
+        }
 
         LOGINFO("<< client: %s, clientId: %u, errorcode: %u", clientName.c_str(), clientId, errorCode);
 
