@@ -1711,7 +1711,7 @@ TEST_F(TestPowerManager, DelayRecalculation_RescheduleBeforeSchedule)
                 wg.Done();
             }));
 
-    auto startTime = std::chrono::steady_clock::now();
+    auto powerManagerStartTime = std::chrono::steady_clock::now();
     powerManagerImpl->SetPowerState(keyCode, PowerState::POWER_STATE_STANDBY_DEEP_SLEEP, "l1-test");
     wg.Wait();
 
@@ -1725,7 +1725,7 @@ TEST_F(TestPowerManager, DelayRecalculation_RescheduleBeforeSchedule)
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
     auto endTime = std::chrono::steady_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime).count();
+    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - powerManagerStartTime).count();
 
     // Should complete quickly since both ACKed
     EXPECT_LT(duration, 1500);
