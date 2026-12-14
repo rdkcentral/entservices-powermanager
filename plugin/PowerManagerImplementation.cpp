@@ -975,23 +975,24 @@ namespace Plugin {
             return errorCode;
         }
 
+        std::shared_ptr<PreModeChangeController> modeChangeController;
         _apiLock.Lock();
+        modeChangeController = _modeChangeController;
+        _apiLock.Unlock();
 
-        if (_modeChangeController) {
-            PowerState targetState = _modeChangeController->powerState();
+        if (modeChangeController) {
+            PowerState targetState = modeChangeController->powerState();
 
-            // Only allow delay for DEEP_SLEEP transitions to prevent wakeup delays
-            // For all other transitions (ON, STANDBY, LIGHT_SLEEP), proceed immediately
+            // Only allow delay for DEEP_SLEEP transitions to prevent wakeup delays.
+            // For all other transitions (ON, STANDBY, LIGHT_SLEEP), proceed immediately.
             if (targetState == POWER_STATE_STANDBY_DEEP_SLEEP) {
-                errorCode = _modeChangeController->Reschedule(clientId, transactionId, delayPeriod * 1000);
+                errorCode = modeChangeController->Reschedule(clientId, transactionId, delayPeriod * 1000);
                 LOGINFO("Delay allowed for DEEP_SLEEP transition");
             } else {
                 errorCode = Core::ERROR_INVALID_PARAMETER;
                 LOGWARN("Delay NOT allowed for %s transition. DelayPowerModeChangeBy is restricted to DEEP_SLEEP only", util::str(targetState));
             }
         }
-
-        _apiLock.Unlock();
 
         LOGINFO("<< errorcode: %u", errorCode);
 

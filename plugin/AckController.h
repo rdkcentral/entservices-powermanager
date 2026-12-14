@@ -114,6 +114,8 @@ public:
     {
         bool shouldRunHandler = false;
         bool isTimedout = false;
+        bool shouldReschedule = false;
+        WPEFramework::Core::Time newTimeout;
         
         {
             std::lock_guard<std::mutex> lock(_mutex);
@@ -147,7 +149,7 @@ public:
                 } else if (_state == State::RUNNING) {
                     // Recalculate timeout; if expired-client removal empties _pending, trigger handler
                     LOGINFO("PowerManager: Recalculating timeout for remaining %d clients", int(_pending.size()));
-                    bool allDone = recalculateTimeout();
+                    bool allDone = recalculateTimeout(shouldReschedule, newTimeout);
                     if (allDone) {
                         if (updateTimerState(State::DONE)) {
                             LOGINFO("PowerManager: All clients expired/removed, will trigger completion handler");
@@ -165,6 +167,10 @@ public:
             if (status != WPEFramework::Core::ERROR_NONE) {
                 return status;
             }
+        }
+
+        if (shouldReschedule) {
+            rescheduleTimer(newTimeout);
         }
         
         // Call handler outside mutex to prevent deadlock
@@ -266,7 +272,12 @@ public:
                 LOGINFO("PowerManager: Timer handler isTimedout: 1, isRevoked: %d", isRevoked);
 
                 if (!isRevoked) {
-                    if (self->updateTimerState(State::DONE)) {
+                    bool shouldRunHandler = false;
+                    {
+                        std::lock_guard<std::mutex> operationLock(self->_timerOperationMutex);
+                        shouldRunHandler = self->updateTimerState(State::DONE);
+                    }
+                    if (shouldRunHandler) {
                         self->_handler(isTimedout, isRevoked);
                     } else {
                         LOGINFO("PowerManager: Timer fired but handler already invoked by last ACK or revoked");
@@ -296,61 +307,69 @@ public:
      */
     uint32_t Reschedule(const uint32_t clientId, const int transactionId, const int offsetInMilliseconds)
     {
-        std::lock_guard<std::mutex> lock(_mutex);
         uint32_t status = WPEFramework::Core::ERROR_NONE;
+        bool shouldReschedule = false;
+        WPEFramework::Core::Time newTimeout;
 
-        do {
-            auto now = WPEFramework::Core::Time::Now();
-            auto clientExpiry = now.Add(offsetInMilliseconds);
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            do {
+                auto now = WPEFramework::Core::Time::Now();
+                auto clientExpiry = now.Add(offsetInMilliseconds);
 
-            // If Reschedule is called even before Schedule, cache the expiry time
-            // use expiry value later when Schedule gets called
-            if (_state == State::IDLE) {
-                _timeout = std::max(_timeout, clientExpiry);
+                // If Reschedule is called even before Schedule, cache the expiry time
+                // to use when Schedule gets called.
+                if (_state == State::IDLE) {
+                    _timeout = std::max(_timeout, clientExpiry);
+                    _clientExpiries[clientId] = clientExpiry;
+                    break;
+                }
+                if (_state == State::DONE) {
+                    LOGERR("PowerManager: Timer already expired or completed, cannot reschedule");
+                    status = WPEFramework::Core::ERROR_ILLEGAL_STATE;
+                    break;
+                }
+
+                if (transactionId != _transactionId) {
+                    LOGERR("Invalid transactionId: %d", transactionId);
+                    status = WPEFramework::Core::ERROR_INVALID_PARAMETER;
+                    break;
+                }
+
+                const auto it = _pending.find(clientId);
+                if (it == _pending.cend()) {
+                    LOGERR("Invalid clientId: %u", clientId);
+                    status = WPEFramework::Core::ERROR_INVALID_PARAMETER;
+                    break;
+                }
+
+                // Store the client's absolute expiry time.
                 _clientExpiries[clientId] = clientExpiry;
-                status = WPEFramework::Core::ERROR_NONE;
-                break;
-            }
-            if (_state == State::DONE) {
-                LOGERR("PowerManager: Timer already expired or completed, cannot reschedule");
-                status = WPEFramework::Core::ERROR_ILLEGAL_STATE;
-                break;
-            }
+                LOGINFO("PowerManager: Stored expiry for client %u: %d ms from now", clientId, offsetInMilliseconds);
 
-            if (transactionId != _transactionId) {
-                LOGERR("Invalid transactionId: %d", transactionId);
-                status = WPEFramework::Core::ERROR_INVALID_PARAMETER;
-                break;
-            }
+                // Calculate remaining time on current timer.
+                uint64_t currentRemainingMs = (now < _timeout) ?
+                    (_timeout.Ticks() - now.Ticks()) / WPEFramework::Core::Time::TicksPerMillisecond : 0;
 
-            const auto it = _pending.find(clientId);
-            if (it == _pending.cend()) {
-                LOGERR("Invalid clientId: %u", clientId);
-                status = WPEFramework::Core::ERROR_INVALID_PARAMETER;
-                break;
-            }
+                // Only reschedule if the client's absolute expiry extends the timer.
+                if (clientExpiry > _timeout) {
+                    _timeout = clientExpiry;
+                    newTimeout = clientExpiry;
+                    shouldReschedule = true;
+                    uint64_t newRemainingMs = (now < clientExpiry) ?
+                        (clientExpiry.Ticks() - now.Ticks()) / WPEFramework::Core::Time::TicksPerMillisecond : 0;
+                    LOGINFO("PowerManager: Extended timeout: %" PRIu64 " ms -> %" PRIu64 " ms (client %u requested %d ms)",
+                        currentRemainingMs, newRemainingMs, clientId, offsetInMilliseconds);
+                } else {
+                    LOGINFO("PowerManager: Client %u delay (%d ms) within current timeout (%" PRIu64 " ms remaining), no reschedule needed",
+                        clientId, offsetInMilliseconds, currentRemainingMs);
+                }
+            } while (false);
+        }
 
-            // Store the client's absolute expiry time
-            _clientExpiries[clientId] = clientExpiry;
-            LOGINFO("PowerManager: Stored expiry for client %u: %d ms from now", clientId, offsetInMilliseconds);
-
-            // Calculate remaining time on current timer
-            uint64_t currentRemainingMs = (now < _timeout) ? 
-                (_timeout.Ticks() - now.Ticks()) / WPEFramework::Core::Time::TicksPerMillisecond : 0;
-
-            // Only reschedule if client's absolute expiry is greater than current timer's absolute expiry
-            if (clientExpiry > _timeout) {
-                _timeout = clientExpiry;
-                _workerPool.Reschedule(clientExpiry, _timerJob);
-                uint64_t newRemainingMs = (now < clientExpiry) ? 
-                    (clientExpiry.Ticks() - now.Ticks()) / WPEFramework::Core::Time::TicksPerMillisecond : 0;
-                LOGINFO("PowerManager: Extended timeout: %" PRIu64 " ms → %" PRIu64 " ms (client %u requested %d ms)", 
-                    currentRemainingMs, newRemainingMs, clientId, offsetInMilliseconds);
-            } else {
-                LOGINFO("PowerManager: Client %u delay (%d ms) within current timeout (%" PRIu64 " ms remaining), no reschedule needed",
-                    clientId, offsetInMilliseconds, currentRemainingMs);
-            }
-        } while (false);
+        if (status == WPEFramework::Core::ERROR_NONE && shouldReschedule) {
+            rescheduleTimer(newTimeout);
+        }
 
         LOGINFO("PowerManager: clientId: %u, transactionId: %d, offset: %d, status: %d",
             clientId, transactionId, offsetInMilliseconds, status);
@@ -370,13 +389,21 @@ private:
         return _state.compare_exchange_strong(expected, desiredState);
     }
 
+    void rescheduleTimer(const WPEFramework::Core::Time& timeout)
+    {
+        std::lock_guard<std::mutex> operationLock(_timerOperationMutex);
+        if (_state == State::RUNNING) {
+            _workerPool.Reschedule(timeout, _timerJob);
+        }
+    }
+
     /**
      * @brief Recalculates the timeout based on remaining clients' delays.
      *        Uses the maximum delay among remaining clients, or default timeout if no delays set.
      *        IMPORTANT: Must be called while holding _mutex lock.
      *        @return true if all pending clients were removed (expired), false otherwise.
      */
-    bool recalculateTimeout()
+    bool recalculateTimeout(bool& shouldReschedule, WPEFramework::Core::Time& newTimeout)
     {
         auto now = WPEFramework::Core::Time::Now();
         
@@ -410,7 +437,8 @@ private:
         // Only reschedule if new timeout is less than current timeout (optimization)
         if (maxExpiry < _timeout) {
             _timeout = maxExpiry;
-            _workerPool.Reschedule(maxExpiry, _timerJob);
+            shouldReschedule = true;
+            newTimeout = maxExpiry;
             LOGINFO("PowerManager: Timeout reduced: %" PRIu64 " ms → %" PRIu64 " ms (client %u has max expiry), pending: %d",
                 currentRemainingMs, newRemainingMs, maxExpiryClientId, int(_pending.size()));
         } else {
@@ -457,6 +485,7 @@ private:
         LOGINFO("PowerManager: transactionId: %d, isTimedout: %d, pending: %d", _transactionId, isTimedout, int(_pending.size()));
         if (!isTimedout) {
             LOGINFO("PowerManager: All clients acknowledged, revoking timer");
+            std::lock_guard<std::mutex> operationLock(_timerOperationMutex);
             _workerPool.Revoke(_timerJob);
         } else {
             LOGWARN("PowerManager: Timeout occurred with %d clients still pending", int(_pending.size()));
@@ -473,17 +502,22 @@ private:
      */
     void revoke()
     {
-        std::lock_guard<std::mutex> lock(_mutex);
-        if (updateTimerState(State::DONE)) {
-            LOGINFO("PowerManager: Revoking, transactionId: %d, pending: %d", _transactionId, int(_pending.size()));
-            if (_timerJob.IsValid()) {
-                _workerPool.Revoke(_timerJob);
-                bool isTimedout = false;
-                bool isRevoked  = true;
-                // Call handler while holding mutex (same as old behavior)
-                // This minimizes the race window but has potential deadlock risk
-                _handler(isTimedout, isRevoked);
+        bool shouldRunHandler = false;
+        {
+            std::lock_guard<std::mutex> operationLock(_timerOperationMutex);
+            {
+                std::lock_guard<std::mutex> lock(_mutex);
+                shouldRunHandler = updateTimerState(State::DONE);
+                if (shouldRunHandler) {
+                    LOGINFO("PowerManager: Revoking, transactionId: %d, pending: %d", _transactionId, int(_pending.size()));
+                }
             }
+            if (shouldRunHandler && _timerJob.IsValid()) {
+                _workerPool.Revoke(_timerJob);
+            }
+        }
+        if (shouldRunHandler) {
+            _handler(false, true);
         }
         if (_timerJob.IsValid()) {
             _timerJob.Release();
@@ -504,6 +538,7 @@ private:
     std::function<void(bool, bool)> _handler;              // Completion handler to be called on timeout or all acknowledgements.
     std::atomic<State> _state;                             // IDLE → RUNNING → DONE; guards handler invocation race.
     mutable std::mutex _mutex;                             // Mutex for thread safety
+    mutable std::mutex _timerOperationMutex;               // Serializes blocking timer operations with timer completion.
 
     static int _nextTransactionId; // static counter for unique transaction ID generation.
 };
