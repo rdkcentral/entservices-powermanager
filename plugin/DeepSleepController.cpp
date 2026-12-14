@@ -64,6 +64,7 @@ DeepSleepController::DeepSleepController(DeepSleepController&& other)
     , _abortState(std::move(other._abortState))
     , _timingMutex(other._timingMutex)
     , _activateCancelled(std::move(other._activateCancelled))
+    , _activationPending(std::move(other._activationPending))
 {
     std::lock_guard<std::mutex> lock(*other._timingMutex);
     _deepsleepStartTime = other._deepsleepStartTime;
@@ -208,6 +209,7 @@ DeepSleepController::DeepSleepController(INotification& parent, std::shared_ptr<
     , _abortState(std::make_shared<AbortState>())
     , _timingMutex(std::make_shared<std::mutex>())
     , _activateCancelled(std::make_shared<std::atomic<bool>>(false))
+    , _activationPending(std::make_shared<std::atomic<bool>>(false))
 {
     LOGINFO(">> CTOR <<");
 }
@@ -233,20 +235,24 @@ uint32_t DeepSleepController::GetLastWakeupKeyCode(int& keyCode) const
 uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
 {
     LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
-    if (_activateCancelled == nullptr || _abortState == nullptr) {
+    if (_activateCancelled == nullptr || _abortState == nullptr || _activationPending == nullptr) {
         return WPEFramework::Core::ERROR_ILLEGAL_STATE;
     }
 
     auto abortFlag = _activateCancelled;
+    auto activationPending = _activationPending;
     std::lock_guard<std::mutex> lock(_abortState->mutex);
-    if (*abortFlag) {
+    if (*abortFlag || activationPending->load()) {
+        LOGWARN("DeepSleep activation already pending; rejecting overlapping activation");
         return WPEFramework::Core::ERROR_ILLEGAL_STATE;
     }
 
+    activationPending->store(true);
     _activateJob = LambdaJob::Create([this, timeOut, nwStandbyMode, abortFlag]() {
         LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
         RunningGuard runningGuard(_abortState);
         performActivate(timeOut, nwStandbyMode, std::move(abortFlag));
+        _activationPending->store(false);
     });
     _workerPool.Submit(_activateJob);
 

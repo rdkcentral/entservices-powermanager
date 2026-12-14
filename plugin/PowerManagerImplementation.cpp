@@ -105,14 +105,21 @@ namespace Plugin {
     void PowerManagerImplementation::dispatchPowerModeChangedEvent(const PowerState& prevState, const PowerState& newState)
     {
         LOGINFO(">>");
+        std::list<Exchange::IPowerManager::IModeChangedNotification*> notificationsCopy;
         _callbackLock.Lock();
-        for (auto& notification : _modeChangedNotifications) {
+        notificationsCopy = _modeChangedNotifications;
+        for (auto* notification : notificationsCopy) {
+            notification->AddRef();
+        }
+        _callbackLock.Unlock();
+
+        for (auto* notification : notificationsCopy) {
             auto start = std::chrono::steady_clock::now();
             notification->OnPowerModeChanged(prevState, newState);
             auto elapsed = std::chrono::steady_clock::now() - start;
             LOGINFO("client %p took %" PRId64 "ms to process IModeChanged event", notification, std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+            notification->Release();
         }
-        _callbackLock.Unlock();
 
         {
             char value[256] = {0};

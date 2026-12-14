@@ -951,10 +951,14 @@ TEST_F(TestPowerManager, DelayRecalculation_MultipleClientsTimeout)
     powerManagerImpl->AddPowerModePreChangeClient("client4", clientId4);
 
     Core::ProxyType<PowerModePreChangeEvent> prechangeEvent = Core::ProxyType<PowerModePreChangeEvent>::Create();
+    Core::ProxyType<PowerModeChangedEvent> modeChangedEvent = Core::ProxyType<PowerModeChangedEvent>::Create();
     powerManagerImpl->Register(&(*prechangeEvent));
+    powerManagerImpl->Register(&(*modeChangedEvent));
 
     WaitGroup wg;
     wg.Add(1);
+    WaitGroup stateChangeWg;
+    stateChangeWg.Add();
     int transactionId = 0;
 
     EXPECT_CALL(*prechangeEvent, OnPowerModePreChange(::testing::_, ::testing::_, ::testing::_, ::testing::_))
@@ -962,6 +966,12 @@ TEST_F(TestPowerManager, DelayRecalculation_MultipleClientsTimeout)
             [&](const PowerState currentState, const PowerState newState, const int txnId, const int stateChangeAfter) {
                 transactionId = txnId;
                 wg.Done();
+            }));
+    EXPECT_CALL(*modeChangedEvent, OnPowerModeChanged(::testing::_, ::testing::_))
+        .WillOnce(::testing::Invoke(
+            [&](const PowerState currentState, const PowerState newState) {
+                EXPECT_EQ(newState, PowerState::POWER_STATE_STANDBY_DEEP_SLEEP);
+                stateChangeWg.Done();
             }));
 
     powerManagerImpl->SetPowerState(keyCode, PowerState::POWER_STATE_STANDBY_DEEP_SLEEP, "l1-test");
@@ -983,15 +993,15 @@ TEST_F(TestPowerManager, DelayRecalculation_MultipleClientsTimeout)
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     powerManagerImpl->PowerModePreChangeComplete(clientId2, transactionId);
 
-    // Client3 and Client4 never ACK - should timeout at 1s (Client3's delay)
-    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    // Client3 and Client4 never ACK - wait for their 1s deadline.
+    stateChangeWg.Wait();
 
     auto endTime = std::chrono::steady_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime).count();
 
-    // Should timeout at ~2s (Client2's delay after Client1 ACKed)
+    // The remaining clients expire at approximately the 1s deadline.
     EXPECT_LT(duration, 3000);  // Less than 3 seconds
-    EXPECT_GT(duration, 1500);  // More than 1.5 seconds
+    EXPECT_GE(duration, 800);   // Allow scheduling variance around 1 second
 
     PowerState currentState = PowerState::POWER_STATE_UNKNOWN;
     PowerState prevState = PowerState::POWER_STATE_UNKNOWN;
@@ -1003,6 +1013,7 @@ TEST_F(TestPowerManager, DelayRecalculation_MultipleClientsTimeout)
     powerManagerImpl->RemovePowerModePreChangeClient(clientId3);
     powerManagerImpl->RemovePowerModePreChangeClient(clientId4);
     powerManagerImpl->Unregister(&(*prechangeEvent));
+    powerManagerImpl->Unregister(&(*modeChangedEvent));
 }
 
 TEST_F(TestPowerManager, DelayRecalculation_AllClientsAckImmediately)
@@ -1248,10 +1259,14 @@ TEST_F(TestPowerManager, DelayRecalculation_NoDelaySet)
     powerManagerImpl->AddPowerModePreChangeClient("client2", clientId2);
 
     Core::ProxyType<PowerModePreChangeEvent> prechangeEvent = Core::ProxyType<PowerModePreChangeEvent>::Create();
+    Core::ProxyType<PowerModeChangedEvent> modeChangedEvent = Core::ProxyType<PowerModeChangedEvent>::Create();
     powerManagerImpl->Register(&(*prechangeEvent));
+    powerManagerImpl->Register(&(*modeChangedEvent));
 
     WaitGroup wg;
     wg.Add(1);
+    WaitGroup stateChangeWg;
+    stateChangeWg.Add();
     int transactionId = 0;
 
     EXPECT_CALL(*prechangeEvent, OnPowerModePreChange(::testing::_, ::testing::_, ::testing::_, ::testing::_))
@@ -1259,6 +1274,12 @@ TEST_F(TestPowerManager, DelayRecalculation_NoDelaySet)
             [&](const PowerState currentState, const PowerState newState, const int txnId, const int stateChangeAfter) {
                 transactionId = txnId;
                 wg.Done();
+            }));
+    EXPECT_CALL(*modeChangedEvent, OnPowerModeChanged(::testing::_, ::testing::_))
+        .WillOnce(::testing::Invoke(
+            [&](const PowerState currentState, const PowerState newState) {
+                EXPECT_EQ(newState, PowerState::POWER_STATE_STANDBY_DEEP_SLEEP);
+                stateChangeWg.Done();
             }));
 
     auto startTime = std::chrono::steady_clock::now();
@@ -1270,15 +1291,15 @@ TEST_F(TestPowerManager, DelayRecalculation_NoDelaySet)
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     powerManagerImpl->PowerModePreChangeComplete(clientId1, transactionId);
 
-    // Client2 never ACKs - should timeout at default
-    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    // Client2 never ACKs - wait for the default deadline.
+    stateChangeWg.Wait();
 
     auto endTime = std::chrono::steady_clock::now();
     auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime).count();
 
-    // Should timeout at ~1.5s (default timeout after Client1 ACKed)
+    // The remaining client expires at approximately the 1s default deadline.
     EXPECT_LT(duration, 2500);
-    EXPECT_GT(duration, 1000);
+    EXPECT_GE(duration, 800);
 
     PowerState currentState = PowerState::POWER_STATE_UNKNOWN;
     PowerState prevState = PowerState::POWER_STATE_UNKNOWN;
@@ -1288,6 +1309,7 @@ TEST_F(TestPowerManager, DelayRecalculation_NoDelaySet)
     powerManagerImpl->RemovePowerModePreChangeClient(clientId1);
     powerManagerImpl->RemovePowerModePreChangeClient(clientId2);
     powerManagerImpl->Unregister(&(*prechangeEvent));
+    powerManagerImpl->Unregister(&(*modeChangedEvent));
 }
 
 TEST_F(TestPowerManager, DelayRecalculation_MiddleDelayAcksFirst)

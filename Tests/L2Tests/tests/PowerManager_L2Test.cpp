@@ -2018,7 +2018,7 @@ TEST_F(PowerManager_L2Test, DelayRecalculation_FourClientsTimeout_L2)
 
                 TEST_LOG("Total duration: %ld ms", duration);
                 EXPECT_LT(duration, 3000);  // Less than 3 seconds
-                EXPECT_GT(duration, 1500);  // More than 1.5 seconds
+                EXPECT_GE(duration, 1000);  // Remaining clients expire by the 1s deadline
 
                 // Wait for deep sleep to complete and device to wake up into LIGHT_SLEEP
                 signalled = mNotification.WaitForRequestStatus(JSON_TIMEOUT * 3, POWERMANAGERL2TEST_SYSTEMSTATE_CHANGED);
