@@ -58,9 +58,9 @@ public:
     AckController(PowerState powerState)
         : _workerPool(WPEFramework::Core::WorkerPool::Instance())
         , _powerState(powerState)
-        , _defaultTimeoutMs(0)
         , _transactionId(++_nextTransactionId)
         , _timeout(WPEFramework::Core::Time::Now())
+        , _defaultExpiry(_timeout)
         , _handler(nullptr)
         , _state(State::IDLE)
         , _mutex()
@@ -246,11 +246,16 @@ public:
                 std::weak_ptr<AckController> wPtr = shared_from_this();
                 _state                            = State::RUNNING;
                 _handler                          = std::move(handler);
-                _defaultTimeoutMs                 = offsetInMilliseconds;
-
-                // If timeout is already set (via Reschedule), use max of offset or timeout
-                auto newTimeout = WPEFramework::Core::Time::Now().Add(offsetInMilliseconds);
-                _timeout        = std::max(newTimeout, _timeout);
+                _defaultExpiry = WPEFramework::Core::Time::Now().Add(offsetInMilliseconds);
+                _timeout       = _defaultExpiry;
+                for (const auto clientId : _pending) {
+                    if (_clientExpiries.find(clientId) == _clientExpiries.end()) {
+                        _clientExpiries[clientId] = _defaultExpiry;
+                    }
+                }
+                for (const auto& clientExpiry : _clientExpiries) {
+                    _timeout = std::max(_timeout, clientExpiry.second);
+                }
 
                 _timerJob = LambdaJob::Create([wPtr]() {
                 std::shared_ptr<AckController> self = wPtr.lock();
@@ -383,8 +388,8 @@ private:
             return true;  // Signal caller to trigger completion handler
         }
 
-        // Find the maximum expiry time among remaining pending clients
-        WPEFramework::Core::Time maxExpiry = now.Add(_defaultTimeoutMs);
+        // Find the maximum absolute expiry among remaining pending clients.
+        WPEFramework::Core::Time maxExpiry = now;
         uint32_t maxExpiryClientId = 0;
 
         for (const auto& clientId : _pending) {
@@ -492,9 +497,9 @@ private:
     PowerState _powerState;                                // target / next powerState to change
     std::unordered_set<uint32_t> _pending;                 // Set of pending acknowledgements.
     std::unordered_map<uint32_t, WPEFramework::Core::Time> _clientExpiries;  // Map of clientId to absolute expiry time
-    uint64_t _defaultTimeoutMs;                            // Default timeout in milliseconds
     int _transactionId;                                    // Unique transaction ID for each AckController instance.
     WPEFramework::Core::Time _timeout;                     // Absolute timeout value for _timerJob (not duration)
+    WPEFramework::Core::Time _defaultExpiry;               // Absolute deadline assigned at Schedule()
     TimerJob _timerJob;                                    // job scheduler to timeout
     std::function<void(bool, bool)> _handler;              // Completion handler to be called on timeout or all acknowledgements.
     std::atomic<State> _state;                             // IDLE → RUNNING → DONE; guards handler invocation race.

@@ -669,8 +669,6 @@ TEST_F(TestPowerManager, PowerModePreChangeAckTimeout)
     EXPECT_EQ(status, Core::ERROR_NONE);
 
     wg.Wait();
-    // some delay to destroy AckController after IModeChanged notification
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
     PowerState currentState = PowerState::POWER_STATE_UNKNOWN;
     PowerState prevState    = PowerState::POWER_STATE_UNKNOWN;
@@ -1324,6 +1322,8 @@ TEST_F(TestPowerManager, DelayRecalculation_MiddleDelayAcksFirst)
 
     WaitGroup wg;
     wg.Add(2);  // Wait for both DEEP_SLEEP and LIGHT_SLEEP callbacks
+    WaitGroup preChangeWg;
+    preChangeWg.Add();
     WaitGroup stateChangeWg;
     stateChangeWg.Add();
     int transactionId = 0;
@@ -1333,6 +1333,7 @@ TEST_F(TestPowerManager, DelayRecalculation_MiddleDelayAcksFirst)
         .WillOnce(::testing::Invoke(
             [&](const PowerState currentState, const PowerState newState, const int txnId, const int stateChangeAfter) {
                 transactionId = txnId;
+                preChangeWg.Done();
                 wg.Done();
             }))
         .WillOnce(::testing::Invoke(
@@ -1357,8 +1358,7 @@ TEST_F(TestPowerManager, DelayRecalculation_MiddleDelayAcksFirst)
     auto startTime = std::chrono::steady_clock::now();
     powerManagerImpl->SetPowerState(keyCode, PowerState::POWER_STATE_STANDBY_DEEP_SLEEP, "l1-test");
     
-    // Wait only for first callback (DEEP_SLEEP) to get transactionId
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    preChangeWg.Wait();
 
     // Set delays
     powerManagerImpl->DelayPowerModeChangeBy(clientId1, transactionId, 1);
@@ -1636,8 +1636,26 @@ TEST_F(TestPowerManager, DelayRecalculation_ShortestDelayAcksLast)
 
 TEST_F(TestPowerManager, DelayRecalculation_RescheduleBeforeSchedule)
 {
-    // Scenario: Client calls DelayPowerModeChangeBy before Schedule is called
-    // Should cache the expiry and use it when Schedule is called
+    auto controller = std::make_shared<AckController>(PowerState::POWER_STATE_STANDBY_DEEP_SLEEP);
+    const int controllerTransactionId = controller->TransactionId();
+    controller->AckAwait(1);
+
+    EXPECT_EQ(controller->Reschedule(1, controllerTransactionId, 200), Core::ERROR_NONE);
+
+    WaitGroup timeoutWg;
+    timeoutWg.Add();
+    const auto startTime = std::chrono::steady_clock::now();
+    controller->Schedule(50, [&](const bool isTimedout, const bool isRevoked) {
+        EXPECT_TRUE(isTimedout);
+        EXPECT_FALSE(isRevoked);
+        timeoutWg.Done();
+    });
+    timeoutWg.Wait();
+
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - startTime).count();
+    EXPECT_GE(elapsed, 100);
+
     EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
         .Times(::testing::AtLeast(1))
         .WillOnce(::testing::Invoke(
@@ -1675,8 +1693,7 @@ TEST_F(TestPowerManager, DelayRecalculation_RescheduleBeforeSchedule)
     powerManagerImpl->SetPowerState(keyCode, PowerState::POWER_STATE_STANDBY_DEEP_SLEEP, "l1-test");
     wg.Wait();
 
-    // Client1 calls DelayPowerModeChangeBy BEFORE Schedule (in PreChange notification)
-    // This should be cached and used when Schedule is called
+    // Validate the RPC path after the asynchronous pre-change notification.
     powerManagerImpl->DelayPowerModeChangeBy(clientId1, transactionId, 3);
     
     // Both clients ACK immediately
