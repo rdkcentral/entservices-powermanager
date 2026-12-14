@@ -254,6 +254,7 @@ uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
 
     _activateJob = LambdaJob::Create([this, timeOut, nwStandbyMode, abortFlag]() {
         LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
+        RunningGuard runningGuard(_abortState);
         performActivate(timeOut, nwStandbyMode, std::move(abortFlag));
     });
     _workerPool.Submit(_activateJob);
@@ -288,7 +289,10 @@ void DeepSleepController::Shutdown()
         return;
     }
 
-    *_activateCancelled = true;
+    {
+        std::lock_guard<std::mutex> lock(_abortState->mutex);
+        *_activateCancelled = true;
+    }
     requestAbortDeepSleep();
 
     if (_activateJob.IsValid()) {
@@ -341,33 +345,19 @@ bool DeepSleepController::read_integer_conf(const char* file_name, uint32_t& val
 
 void DeepSleepController::enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool>> abortFlag)
 {
+    RunningGuard runningGuard(_abortState);
     _deepSleepDelayJob.Release();
 
     LOGINFO("Deep Sleep timer expired: entering deep sleep mode");
-    enterDeepSleepNow(std::move(abortFlag));
+    enterDeepSleepNow(std::move(abortFlag), true);
 }
 
-void DeepSleepController::enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag)
+void DeepSleepController::enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag, bool alreadyRunning)
 {
-    {
-        std::lock_guard<std::mutex> lock(_abortState->mutex);
-        _abortState->running = true;
-        _abortState->runningThread = std::this_thread::get_id();
+    std::unique_ptr<RunningGuard> runningGuard;
+    if (!alreadyRunning) {
+        runningGuard.reset(new RunningGuard(_abortState));
     }
-
-    struct RunningGuard {
-        std::shared_ptr<AbortState> state;
-
-        ~RunningGuard()
-        {
-            {
-                std::lock_guard<std::mutex> lock(state->mutex);
-                state->running = false;
-                state->runningThread = std::thread::id();
-            }
-            state->cv.notify_all();
-        }
-    } runningGuard { _abortState };
 
     LOGINFO("Enter to Deep sleep Mode..stop Receiver with sleep 1 before DS");
     if (waitForAbortableDelay(std::chrono::seconds(1))) {
