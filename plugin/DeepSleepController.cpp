@@ -278,6 +278,14 @@ uint32_t DeepSleepController::Deactivate()
 
     uint32_t errorCode = platform().DeepSleepWakeup();
 
+    std::unique_lock<std::mutex> lock(_abortState->mutex);
+    if (_abortState->running && _abortState->runningThread != std::this_thread::get_id()) {
+        _abortState->cv.wait(lock, [this]() {
+            return !_abortState->running;
+        });
+    }
+    _activationPending->store(false);
+
     _deepSleepState = DeepSleepState::NotStarted;
 
     LOGINFO("Deepsleep wakeup completed, errorCode: %u", errorCode);
