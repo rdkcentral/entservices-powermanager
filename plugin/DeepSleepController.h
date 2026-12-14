@@ -130,7 +130,7 @@ class DeepSleepController {
         std::mutex mutex;
         std::condition_variable cv;
         bool requested;
-        bool running;
+        std::atomic<bool> running;
         std::thread::id runningThread;
 
         AbortState()
@@ -138,6 +138,28 @@ class DeepSleepController {
             , running(false)
             , runningThread()
         {
+        }
+    };
+
+    struct RunningGuard {
+        std::shared_ptr<AbortState> state;
+
+        explicit RunningGuard(const std::shared_ptr<AbortState>& abortState)
+            : state(abortState)
+        {
+            state->running.store(true);
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->runningThread = std::this_thread::get_id();
+        }
+
+        ~RunningGuard()
+        {
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->runningThread = std::thread::id();
+            }
+            state->running.store(false);
+            state->cv.notify_all();
         }
     };
 
@@ -212,7 +234,7 @@ public:
 private:
     bool read_integer_conf(const char* file_name, uint32_t& val);
     void enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool>> abortFlag);
-    void enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag);
+    void enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag, bool alreadyRunning = false);
     void deepSleepTimerWakeup();
     void performActivate(uint32_t timeOut, bool nwStandbyMode);
     bool waitForAbortableDelay(const std::chrono::seconds& delay);
