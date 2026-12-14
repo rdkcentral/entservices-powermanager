@@ -241,6 +241,7 @@ uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
 
     auto abortFlag = _activateCancelled;
     auto activationPending = _activationPending;
+    auto abortState = _abortState;
     std::lock_guard<std::mutex> lock(_abortState->mutex);
     if (*abortFlag || activationPending->load()) {
         LOGWARN("DeepSleep activation already pending; rejecting overlapping activation");
@@ -248,11 +249,11 @@ uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
     }
 
     activationPending->store(true);
-    _activateJob = LambdaJob::Create([this, timeOut, nwStandbyMode, abortFlag]() {
+    _activateJob = LambdaJob::Create([this, timeOut, nwStandbyMode, abortFlag, activationPending, abortState]() {
         LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
-        RunningGuard runningGuard(_abortState);
+        RunningGuard runningGuard(abortState);
         performActivate(timeOut, nwStandbyMode, std::move(abortFlag));
-        _activationPending->store(false);
+        activationPending->store(false);
     });
     _workerPool.Submit(_activateJob);
 
@@ -264,10 +265,15 @@ uint32_t DeepSleepController::Deactivate()
 {
     requestAbortDeepSleep();
 
-    if (_deepSleepDelayJob.IsValid()) {
-        // Cancel the delay timer if it is still active
-        _workerPool.Revoke(_deepSleepDelayJob);
-        _deepSleepDelayJob.Release();
+    decltype(_deepSleepDelayJob) delayJob;
+    {
+        std::lock_guard<std::mutex> lock(_deepSleepDelayJobMutex);
+        delayJob = std::move(_deepSleepDelayJob);
+    }
+    if (delayJob.IsValid()) {
+        // Cancel the delay timer if it is still active.
+        _workerPool.Revoke(delayJob);
+        delayJob.Release();
         LOGINFO("Deepsleep delayed job cancelled");
     }
 
@@ -305,9 +311,14 @@ void DeepSleepController::Shutdown()
         LOGINFO("DeepSleep activation job cancelled");
     }
 
-    if (_deepSleepDelayJob.IsValid()) {
-        _workerPool.Revoke(_deepSleepDelayJob);
-        _deepSleepDelayJob.Release();
+    decltype(_deepSleepDelayJob) delayJob;
+    {
+        std::lock_guard<std::mutex> lock(_deepSleepDelayJobMutex);
+        delayJob = std::move(_deepSleepDelayJob);
+    }
+    if (delayJob.IsValid()) {
+        _workerPool.Revoke(delayJob);
+        delayJob.Release();
         LOGINFO("Deepsleep delayed job cancelled");
     }
 
@@ -350,7 +361,12 @@ bool DeepSleepController::read_integer_conf(const char* file_name, uint32_t& val
 void DeepSleepController::enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool>> abortFlag)
 {
     RunningGuard runningGuard(_abortState);
-    _deepSleepDelayJob.Release();
+    decltype(_deepSleepDelayJob) delayJob;
+    {
+        std::lock_guard<std::mutex> lock(_deepSleepDelayJobMutex);
+        delayJob = std::move(_deepSleepDelayJob);
+    }
+    delayJob.Release();
 
     LOGINFO("Deep Sleep timer expired: entering deep sleep mode");
     enterDeepSleepNow(std::move(abortFlag), true);
@@ -489,14 +505,17 @@ void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode, 
         }
 
         if (_deepSleepDelaySec) {
-            _deepSleepDelayJob = LambdaJob::Create([this, abortFlag]() {
+            auto delayJob = LambdaJob::Create([this, abortFlag]() {
                 enterDeepSleepDelayed(std::move(abortFlag));
             });
-
-            WPEFramework::Core::WorkerPool::Instance().Schedule(
-                WPEFramework::Core::Time(
-                    WPEFramework::Core::Time::Now().Add(_deepSleepDelaySec * 1000)),
-                _deepSleepDelayJob);
+            {
+                std::lock_guard<std::mutex> lock(_deepSleepDelayJobMutex);
+                _deepSleepDelayJob = delayJob;
+                WPEFramework::Core::WorkerPool::Instance().Schedule(
+                    WPEFramework::Core::Time(
+                        WPEFramework::Core::Time::Now().Add(_deepSleepDelaySec * 1000)),
+                    delayJob);
+            }
         } else {
             enterDeepSleepNow(std::move(abortFlag));
         }

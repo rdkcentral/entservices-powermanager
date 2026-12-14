@@ -115,7 +115,6 @@ public:
         bool shouldRunHandler = false;
         bool isTimedout = false;
         bool shouldReschedule = false;
-        WPEFramework::Core::Time newTimeout;
         
         {
             std::lock_guard<std::mutex> lock(_mutex);
@@ -149,7 +148,7 @@ public:
                 } else if (_state == State::RUNNING) {
                     // Recalculate timeout; if expired-client removal empties _pending, trigger handler
                     LOGINFO("PowerManager: Recalculating timeout for remaining %d clients", int(_pending.size()));
-                    bool allDone = recalculateTimeout(shouldReschedule, newTimeout);
+                    bool allDone = recalculateTimeout(shouldReschedule);
                     if (allDone) {
                         if (updateTimerState(State::DONE)) {
                             LOGINFO("PowerManager: All clients expired/removed, will trigger completion handler");
@@ -170,7 +169,7 @@ public:
         }
 
         if (shouldReschedule) {
-            rescheduleTimer(newTimeout);
+            rescheduleTimer();
         }
         
         // Call handler outside mutex to prevent deadlock
@@ -309,7 +308,6 @@ public:
     {
         uint32_t status = WPEFramework::Core::ERROR_NONE;
         bool shouldReschedule = false;
-        WPEFramework::Core::Time newTimeout;
 
         {
             std::lock_guard<std::mutex> lock(_mutex);
@@ -322,6 +320,7 @@ public:
                 if (_state == State::IDLE) {
                     _timeout = std::max(_timeout, clientExpiry);
                     _clientExpiries[clientId] = clientExpiry;
+                    ++_timerGeneration;
                     break;
                 }
                 if (_state == State::DONE) {
@@ -354,7 +353,7 @@ public:
                 // Only reschedule if the client's absolute expiry extends the timer.
                 if (clientExpiry > _timeout) {
                     _timeout = clientExpiry;
-                    newTimeout = clientExpiry;
+                    ++_timerGeneration;
                     shouldReschedule = true;
                     uint64_t newRemainingMs = (now < clientExpiry) ?
                         (clientExpiry.Ticks() - now.Ticks()) / WPEFramework::Core::Time::TicksPerMillisecond : 0;
@@ -368,7 +367,7 @@ public:
         }
 
         if (status == WPEFramework::Core::ERROR_NONE && shouldReschedule) {
-            rescheduleTimer(newTimeout);
+            rescheduleTimer();
         }
 
         LOGINFO("PowerManager: clientId: %u, transactionId: %d, offset: %d, status: %d",
@@ -389,11 +388,29 @@ private:
         return _state.compare_exchange_strong(expected, desiredState);
     }
 
-    void rescheduleTimer(const WPEFramework::Core::Time& timeout)
+    void rescheduleTimer()
     {
         std::lock_guard<std::mutex> operationLock(_timerOperationMutex);
-        if (_state == State::RUNNING) {
+        uint64_t appliedGeneration = 0;
+        while (true) {
+            WPEFramework::Core::Time timeout;
+            {
+                std::lock_guard<std::mutex> lock(_mutex);
+                if (_state != State::RUNNING) {
+                    return;
+                }
+                timeout = _timeout;
+                appliedGeneration = _timerGeneration;
+            }
+
+            // The callback does not take _timerOperationMutex, so it can complete
+            // while this blocking worker-pool operation is in progress.
             _workerPool.Reschedule(timeout, _timerJob);
+
+            std::lock_guard<std::mutex> lock(_mutex);
+            if (_state != State::RUNNING || appliedGeneration == _timerGeneration) {
+                return;
+            }
         }
     }
 
@@ -403,7 +420,7 @@ private:
      *        IMPORTANT: Must be called while holding _mutex lock.
      *        @return true if all pending clients were removed (expired), false otherwise.
      */
-    bool recalculateTimeout(bool& shouldReschedule, WPEFramework::Core::Time& newTimeout)
+    bool recalculateTimeout(bool& shouldReschedule)
     {
         auto now = WPEFramework::Core::Time::Now();
         
@@ -437,8 +454,8 @@ private:
         // Only reschedule if new timeout is less than current timeout (optimization)
         if (maxExpiry < _timeout) {
             _timeout = maxExpiry;
+            ++_timerGeneration;
             shouldReschedule = true;
-            newTimeout = maxExpiry;
             LOGINFO("PowerManager: Timeout reduced: %" PRIu64 " ms → %" PRIu64 " ms (client %u has max expiry), pending: %d",
                 currentRemainingMs, newRemainingMs, maxExpiryClientId, int(_pending.size()));
         } else {
@@ -534,6 +551,7 @@ private:
     int _transactionId;                                    // Unique transaction ID for each AckController instance.
     WPEFramework::Core::Time _timeout;                     // Absolute timeout value for _timerJob (not duration)
     WPEFramework::Core::Time _defaultExpiry;               // Absolute deadline assigned at Schedule()
+    uint64_t _timerGeneration = 0;                          // Changes whenever the timer deadline changes.
     TimerJob _timerJob;                                    // job scheduler to timeout
     std::function<void(bool, bool)> _handler;              // Completion handler to be called on timeout or all acknowledgements.
     std::atomic<State> _state;                             // IDLE → RUNNING → DONE; guards handler invocation race.
