@@ -602,7 +602,7 @@ jobs:
           set +e
           export PATH=$GITHUB_WORKSPACE/install/usr/bin:${PATH}
           export LD_LIBRARY_PATH=$GITHUB_WORKSPACE/install/usr/lib:$GITHUB_WORKSPACE/install/usr/lib/wpeframework/plugins:${LD_LIBRARY_PATH}
-          gdb -batch -ex "run" -ex "thread apply all bt" -ex "quit" --args RdkServicesL2Test
+          gdb --return-child-result -batch -ex "run" -ex "thread apply all bt" -ex "quit" --args RdkServicesL2Test
           test_status=$?
           set -e
           cp -rf "$(pwd)/rdkL2TestResults.json" "$GITHUB_WORKSPACE/rdkL2TestResultsWithoutValgrind.json"

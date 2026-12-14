@@ -259,4 +259,5 @@ private:
     std::shared_ptr<AbortState> _abortState;
     std::shared_ptr<std::mutex> _timingMutex;
     std::shared_ptr<std::atomic<bool>> _activateCancelled; // Set to true in destructor to cancel in-flight activation
+    std::shared_ptr<std::atomic<bool>> _activationPending;
 };
