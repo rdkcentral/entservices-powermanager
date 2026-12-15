@@ -26,8 +26,9 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 find_package(${NAMESPACE}Plugins REQUIRED)
 find_package(${NAMESPACE}Definitions REQUIRED)
-find_package(${NAMESPACE}Helpers CONFIG REQUIRED)
 find_package(CompileSettingsDebug CONFIG REQUIRED)
+find_package(${NAMESPACE}Helpers CONFIG REQUIRED)
+find_package(${NAMESPACE}OpenTelemetry REQUIRED)
 find_library(PROCPS_LIBRARIES NAMES procps)
 
 find_package(PowerHal)
@@ -77,6 +78,10 @@ add_library(${PLUGIN_IMPLEMENTATION} SHARED
     Settings.cpp
     ThermalController.cpp
 )
+
+# Sources that do not include Module.h would otherwise default to MODULE_NAME=Core,
+# which is not exported by Thunder when built with hidden symbols.
+target_compile_definitions(${PLUGIN_IMPLEMENTATION} PRIVATE MODULE_NAME=Plugin_PowerManager)
 
 include_directories(
     ${CMAKE_CURRENT_LIST_DIR}
@@ -138,6 +143,7 @@ target_link_libraries(${PLUGIN_IMPLEMENTATION}
     PRIVATE
         CompileSettingsDebug::CompileSettingsDebug
         ${NAMESPACE}Plugins::${NAMESPACE}Plugins
+        ${NAMESPACE}OpenTelemetry::${NAMESPACE}OpenTelemetry
         ${NAMESPACE}::${NAMESPACE}Helpers)
 
 install(TARGETS ${PLUGIN_IMPLEMENTATION}
