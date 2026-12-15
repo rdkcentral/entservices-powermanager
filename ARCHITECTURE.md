@@ -20,7 +20,7 @@ The plugin employs a specialized controller pattern with four distinct controlle
    - Handles power state validation and transitions
    - Integrates with hardware abstraction layer (HAL)
    - Manages wakeup source configuration
-   - Processes power mode change requests with client acknowledgment support
+   - Processes power mode change requests with client acknowledgment support for transitions into `STANDBY_DEEP_SLEEP`
 
 2. **DeepSleepController**: Specialized controller for deep sleep functionality
    - Manages deep sleep timers and timeout handling
@@ -40,7 +40,7 @@ The plugin employs a specialized controller pattern with four distinct controlle
    - Integration with system services for coordinated shutdowns
 
 #### Support Layer
-- **AckController**: Pre-change acknowledgment system for power state transitions
+- **AckController**: Tracks pending client acknowledgments and per-client delay deadlines for transitions into `STANDBY_DEEP_SLEEP`
 - **Settings**: Configuration management for power states and plugin behavior
 - **PowerUtils**: Utility functions for power state conversions and logging
 
@@ -67,8 +67,8 @@ The plugin employs a specialized controller pattern with four distinct controlle
 
 ### Power State Change Flow
 1. **Request Initiation**: Client requests power state change through IPowerManager interface
-2. **Pre-Change Notification**: AckController notifies registered clients for acknowledgment
-3. **Acknowledgment Collection**: System waits for client acknowledgments within timeout
+2. **Pre-Change Notification**: PowerManagerImplementation dispatches pre-change notifications to subscribers regardless of whether the transition waits for acknowledgments
+3. **Acknowledgment Collection**: Only transitions into `STANDBY_DEEP_SLEEP` can wait for client acknowledgments; other transitions proceed without waiting. For a deep sleep transition, clients can request a positive delay in seconds with `DelayPowerModeChangeBy`. As clients acknowledge, AckController can shorten the timeout based on the clients still pending.
 4. **Validation**: PowerController validates target power state and prerequisites
 5. **HAL Execution**: Platform-specific power state change through IPlatform interface
 6. **State Persistence**: Settings controller updates configuration persistence
