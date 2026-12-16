@@ -40,7 +40,6 @@ find_package(Telemetry)
 
 if(ENABLE_OPENTELEMETRY)
     find_package(${NAMESPACE}OpenTelemetry REQUIRED)
-    target_compile_definitions(${PLUGIN_IMPLEMENTATION} PRIVATE ENABLE_OPENTELEMETRY)
 else()
     message(STATUS "OpenTelemetry support is disabled")
 endif()
@@ -154,6 +153,7 @@ target_link_libraries(${PLUGIN_IMPLEMENTATION}
         ${NAMESPACE}::${NAMESPACE}Helpers)
 
 if(ENABLE_OPENTELEMETRY)
+    target_compile_definitions(${PLUGIN_IMPLEMENTATION} PRIVATE ENABLE_OPENTELEMETRY)
     target_link_libraries(${PLUGIN_IMPLEMENTATION} PRIVATE ${NAMESPACE}OpenTelemetry::${NAMESPACE}OpenTelemetry)
 endif()
 
