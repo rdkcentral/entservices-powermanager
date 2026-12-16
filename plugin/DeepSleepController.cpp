@@ -40,7 +40,9 @@
 #include "LambdaJob.h"      // for LambdaJob
 #include "PowerUtils.h"     // for WakeupReason string
 #include "UtilsLogging.h"   // for LOGINFO, LOGERR
+#ifdef ENABLE_OPENTELEMETRY
 #include "UtilsOpenTelemetry.h"
+#endif
 #include "libIARM.h"        // for _IARM_Result_t, IARM_Result_t
 #include "libIBus.h"        // for IARM_Bus_Call
 #include "secure_wrapper.h" // for v_secure_system
@@ -192,7 +194,9 @@ DeepSleepController::DeepSleepController(INotification& parent, std::shared_ptr<
     , _timingMutex(std::make_shared<std::mutex>())
 {
     LOGINFO(">> CTOR <<");
+#ifdef ENABLE_OPENTELEMETRY
     Utils::OpenTelemetry::init();
+#endif
 }
 
 DeepSleepController::~DeepSleepController()
@@ -204,7 +208,9 @@ DeepSleepController::~DeepSleepController()
         _deepSleepDelayJob.Release();
         LOGINFO("Deepsleep delayed job cancelled");
     }
+#ifdef ENABLE_OPENTELEMETRY
     Utils::OpenTelemetry::uninit();
+#endif
     LOGINFO("<< DTOR");
 }
 
