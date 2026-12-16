@@ -142,7 +142,7 @@ The plugin employs a specialized controller pattern with four distinct controlle
 - Comprehensive logging through UtilsLogging interface
 - Error reporting and diagnostic information
 - Performance monitoring and metrics collection
-- **Deep sleep wakeup tracing**: Build with `-DENABLE_OPENTELEMETRY=ON` to enable the `PowerManager DeepSleep Wakeup` span in the user wakeup handler. The option defaults to `OFF`; the plugin requires and links Thunder OpenTelemetry only when enabled.
+- Optional OpenTelemetry tracing for Deep Sleep user wakeups (`PowerManager DeepSleep Wakeup` span). Set `-DENABLE_OPENTELEMETRY=ON` at CMake configure time to enable it and require the `${NAMESPACE}OpenTelemetry` package. The option defaults to `OFF`.
 - Debug support for development and troubleshooting
 
 This architecture ensures a robust, scalable, and maintainable power management system that integrates seamlessly with the WPEFramework ecosystem while providing comprehensive power control capabilities for embedded devices.
