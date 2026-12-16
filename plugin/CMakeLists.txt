@@ -40,6 +40,7 @@ find_package(Telemetry)
 
 if(ENABLE_OPENTELEMETRY)
     find_package(${NAMESPACE}OpenTelemetry REQUIRED)
+    target_compile_definitions(${PLUGIN_IMPLEMENTATION} PRIVATE ENABLE_OPENTELEMETRY)
 else()
     message(STATUS "OpenTelemetry support is disabled")
 endif()
@@ -89,8 +90,6 @@ add_library(${PLUGIN_IMPLEMENTATION} SHARED
 # Sources that do not include Module.h would otherwise default to MODULE_NAME=Core,
 # which is not exported by Thunder when built with hidden symbols.
 target_compile_definitions(${PLUGIN_IMPLEMENTATION} PRIVATE MODULE_NAME=Plugin_PowerManager)
-
-target_compile_definitions(${PLUGIN_IMPLEMENTATION} PRIVATE ENABLE_OPENTELEMETRY)
 
 include_directories(
     ${CMAKE_CURRENT_LIST_DIR}
