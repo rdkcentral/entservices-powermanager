@@ -39,7 +39,6 @@ find_package(Telemetry)
 add_library(${MODULE_NAME} SHARED
     PowerManager.cpp
     Module.cpp)
-target_compile_definitions(${MODULE_NAME} PRIVATE MODULE_NAME=Plugin_PowerManager)
 set_target_properties(${MODULE_NAME} PROPERTIES
         CXX_STANDARD 11
         CXX_STANDARD_REQUIRED YES)
@@ -77,7 +76,6 @@ add_library(${PLUGIN_IMPLEMENTATION} SHARED
     Settings.cpp
     ThermalController.cpp
 )
-target_compile_definitions(${PLUGIN_IMPLEMENTATION} PRIVATE MODULE_NAME=Plugin_PowerManager)
 
 include_directories(
     ${CMAKE_CURRENT_LIST_DIR}
