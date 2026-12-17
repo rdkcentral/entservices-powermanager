@@ -39,6 +39,7 @@ find_package(Telemetry)
 add_library(${MODULE_NAME} SHARED
     PowerManager.cpp
     Module.cpp)
+    
 set_target_properties(${MODULE_NAME} PROPERTIES
         CXX_STANDARD 11
         CXX_STANDARD_REQUIRED YES)
