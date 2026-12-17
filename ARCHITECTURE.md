@@ -111,6 +111,7 @@ The plugin employs a specialized controller pattern with four distinct controlle
 - WPEFramework/Thunder core libraries
 - Plugin framework infrastructure
 - JSON-RPC communication layer
+- Thunder OpenTelemetry (`${NAMESPACE}OpenTelemetry`), required by the PowerManager implementation, and OpenTelemetry support in `entservices-helpers`. The [dependency build script](build_dependencies.sh) builds `opentelemetry-cpp` with OTLP over HTTP and enables OpenTelemetry and W3C trace context in Thunder.
 
 ### External System Integration
 - **IARM Bus**: System-wide inter-process communication
@@ -142,6 +143,7 @@ The plugin employs a specialized controller pattern with four distinct controlle
 - Comprehensive logging through UtilsLogging interface
 - Error reporting and diagnostic information
 - Performance monitoring and metrics collection
+- OpenTelemetry tracing for user-initiated deep sleep wakeups: the wakeup callback starts the `PowerManager DeepSleep Wakeup` span and logs the active W3C trace parent and trace state. Timer wakeups do not start this span.
 - Debug support for development and troubleshooting
 
 This architecture ensures a robust, scalable, and maintainable power management system that integrates seamlessly with the WPEFramework ecosystem while providing comprehensive power control capabilities for embedded devices.
