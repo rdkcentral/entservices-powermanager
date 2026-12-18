@@ -81,19 +81,48 @@ namespace Plugin {
     PowerManagerImplementation::~PowerManagerImplementation()
     {
         LOGINFO(">> DTOR <<");
+        _deepSleepController.Shutdown();
+    }
+
+    Core::hresult PowerManagerImplementation::Configure(PluginHost::IShell* service)
+    {
+        Core::hresult result = Core::ERROR_NONE;
+
+        if (service == nullptr) {
+            // Deinitialize: nullptr indicates graceful shutdown
+            LOGINFO(">> Configure(nullptr) - Deinitializing");
+            
+            // Wait for in-flight deep sleep to complete before members are destroyed.
+            // This ensures all callbacks finish before shutdown.
+            _deepSleepController.Shutdown();
+            
+            LOGINFO("<< Deinitialization completed");
+        } else {
+            // Initialize: service pointer indicates initialization (not currently used)
+            LOGINFO("Configure(service) - Initialize not implemented");
+        }
+
+        return result;
     }
 
     void PowerManagerImplementation::dispatchPowerModeChangedEvent(const PowerState& prevState, const PowerState& newState)
     {
         LOGINFO(">>");
+        std::list<Exchange::IPowerManager::IModeChangedNotification*> notificationsCopy;
         _callbackLock.Lock();
-        for (auto& notification : _modeChangedNotifications) {
+        notificationsCopy = _modeChangedNotifications;
+        for (auto* notification : notificationsCopy) {
+            notification->AddRef();
+        }
+        _callbackLock.Unlock();
+
+        for (auto* notification : notificationsCopy) {
             auto start = std::chrono::steady_clock::now();
             notification->OnPowerModeChanged(prevState, newState);
             auto elapsed = std::chrono::steady_clock::now() - start;
             LOGINFO("client %p took %" PRId64 "ms to process IModeChanged event", notification, std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+            notification->Release();
         }
-        _callbackLock.Unlock();
 
         {
             char value[256] = {0};
@@ -327,9 +356,27 @@ namespace Plugin {
         return errorCode;
     }
 
-    Core::hresult PowerManagerImplementation::setDevicePowerState(const int& keyCode, PowerState prevState, PowerState newState, const std::string& reason)
+    Core::hresult PowerManagerImplementation::setDevicePowerState(const int& keyCode, PowerState prevState, PowerState newState, const std::string& reason,
+        const std::shared_ptr<PreModeChangeController>& expectedController, const int transactionId)
     {
-        uint32_t errorCode = _powerController.SetPowerState(keyCode, newState, reason);
+        uint32_t errorCode = Core::ERROR_ILLEGAL_STATE;
+        {
+            std::lock_guard<std::mutex> commitLock(_stateChangeCommitMutex);
+            _apiLock.Lock();
+            const bool isCurrentRequest = (_modeChangeController == expectedController)
+                && expectedController
+                && (expectedController->TransactionId() == transactionId);
+
+            if (!isCurrentRequest) {
+                _apiLock.Unlock();
+                LOGWARN("Ignoring superseded power state completion, transactionId: %d, newState: %s",
+                    transactionId, util::str(newState));
+                return errorCode;
+            }
+
+            errorCode = _powerController.SetPowerState(keyCode, newState, reason);
+            _apiLock.Unlock();
+        }
 
         if (Core::ERROR_NONE != errorCode) {
             LOGERR("Failed to set power state, errorCode: %d", errorCode);
@@ -343,8 +390,19 @@ namespace Plugin {
         LOGINFO("keyCode: %d, prevState: %s, newState: %s, reason: %s, errorcode: %u", keyCode, util::str(prevState), util::str(newState), reason.c_str(), errorCode);
 
         if (PowerState::POWER_STATE_STANDBY_DEEP_SLEEP == newState) {
-            LOGINFO("newState is DEEP SLEEP, activating deep sleep mode");
-            _powerController.ActivateDeepSleep();
+            std::lock_guard<std::mutex> commitLock(_stateChangeCommitMutex);
+            _apiLock.Lock();
+            const bool isCurrentRequest = (_modeChangeController == expectedController)
+                && expectedController
+                && (expectedController->TransactionId() == transactionId);
+            _apiLock.Unlock();
+
+            if (isCurrentRequest) {
+                LOGINFO("newState is DEEP SLEEP, activating deep sleep mode");
+                _powerController.ActivateDeepSleep();
+            } else {
+                LOGWARN("Skipping DeepSleep activation for superseded transactionId: %d", transactionId);
+            }
         }
 
         return errorCode;
@@ -433,32 +491,60 @@ namespace Plugin {
                     LOGINFO("selfLock Released isSync: na");
                     return Core::ERROR_NONE;
                 }
-                // Deepsleep not in progress, so wakeup from deep sleep
+            }
+
+            std::shared_ptr<PreModeChangeController> supersededController;
+            std::shared_ptr<PreModeChangeController> modeChangeController;
+            const int transactionId = [&]() {
+                std::lock_guard<std::mutex> commitLock(_stateChangeCommitMutex);
+                _apiLock.Lock();
+
+                if (_modeChangeController) {
+                    LOGINFO("There is a state change request in progress for %s state.", util::str(_modeChangeController->powerState()));
+                    if (_modeChangeController->powerState() == newState) {
+                        LOGINFO("Ignore (redundant) repeated transition request to %s state.", util::str(newState));
+                        _apiLock.Unlock();
+                        return -1;
+                    }
+
+                    LOGWARN("Power state change is already in progress, cancel old request");
+                    supersededController = std::move(_modeChangeController);
+                }
+
+                _modeChangeController = std::shared_ptr<PreModeChangeController>(new PreModeChangeController(newState));
+                modeChangeController = _modeChangeController;
+                const int nextTransactionId = modeChangeController->TransactionId();
+                _apiLock.Unlock();
+                return nextTransactionId;
+            }();
+
+            if (transactionId < 0) {
+                supersededController.reset();
+                selfLock.Unlock();
+                return Core::ERROR_NONE;
+            }
+            supersededController.reset();
+
+            if (POWER_STATE_STANDBY_DEEP_SLEEP == currState) {
+                // Replace the active request before waking so an older completion
+                // cannot reactivate DeepSleep after this wake request wins.
                 LOGINFO("Device wakeup from DEEP_SLEEP to %s", util::str(newState));
                 _deepSleepController.Deactivate();
             }
 
-            _apiLock.Lock();
-
-            if (_modeChangeController) {
-                LOGINFO("There is a state change request in progress for %s state.", util::str(_modeChangeController->powerState()));
-                if (_modeChangeController->powerState() == newState) {
-                    LOGINFO("Ignore (redundant) repeated transition request to %s state.", util::str(newState));
-                    _apiLock.Unlock();
-                    selfLock.Unlock();
-                    return Core::ERROR_NONE;
-                } else {
-                    LOGWARN("Power state change is already in progress, cancel old request");
-                    _modeChangeController.reset();
+            // Add all clients to ack await list ONLY for DEEP_SLEEP transitions
+            // For other transitions (ON, STANDBY, LIGHT_SLEEP), proceed immediately without waiting for ACKs
+            if (newState == POWER_STATE_STANDBY_DEEP_SLEEP) {
+                size_t clientCount = 0;
+                _apiLock.Lock();
+                for (const auto& client : _modeChangeClients) {
+                    modeChangeController->AckAwait(client.first);
                 }
-            }
-
-            _modeChangeController   = std::shared_ptr<PreModeChangeController>(new PreModeChangeController(newState));
-            const int transactionId = _modeChangeController->TransactionId(); // transactionId is unique per request
-
-            // Add all clients to ack await list (who we expect `PreChangeComplete` ack from)
-            for (const auto& client : _modeChangeClients) {
-                _modeChangeController->AckAwait(client.first);
+                clientCount = _modeChangeClients.size();
+                _apiLock.Unlock();
+                LOGINFO("Added %zu clients to ack await list for DEEP_SLEEP transition", clientCount);
+            } else {
+                LOGINFO("Skipping ack await list for %s transition - will proceed immediately", util::str(newState));
             }
 
             // For sync state change requests timeout is `0`
@@ -468,10 +554,6 @@ namespace Plugin {
             this->AddRef();
 
             // Coverity Fix: ID 218 - Data race: Keep local copy of shared_ptr before releasing lock
-            auto modeChangeController = _modeChangeController;
-
-            _apiLock.Unlock();
-
             // Dispatch pre power mode change notifications, we cannot take in apiLock here
             // as clients could call any PowerManager plugin APIs
             submitPowerModePreChangeEvent(currState, newState, transactionId, timeOut);
@@ -482,14 +564,19 @@ namespace Plugin {
             //  1. Caller thread if timeout `0`
             //  2. Caller thread if all clients have acknowledged for power state transition even before `Schedule` gets called
             //  3. ACK TIMER thread if `Schedule` timed-out
-            //     - To avoid race conditions in this usecase, take `_apiLock` to run completion handler
+            //     - Completion validates the controller and transaction before committing the state
             //  4. Caller thread of last acknowledging client
+            const std::weak_ptr<PreModeChangeController> weakModeChangeController = modeChangeController;
             modeChangeController->Schedule(timeOut * 1000,
-                [this, keyCode, currState, newState, reason, isSync](bool isTimedout, bool isAborted) mutable {
+                [this, keyCode, currState, newState, reason, isSync, weakModeChangeController, transactionId](bool isTimedout, bool isAborted) mutable {
                     LOGINFO(">> CompletionHandler isTimedout: %d, isAborted: %d", isTimedout, isAborted);
 
                     if (!isAborted) {
-                        powerModePreChangeCompletionHandler(keyCode, currState, newState, reason);
+                        if (const auto modeChangeController = weakModeChangeController.lock()) {
+                            powerModePreChangeCompletionHandler(keyCode, currState, newState, reason, modeChangeController, transactionId);
+                        } else {
+                            LOGWARN("modeChangeController was already deleted, do not process CompletionHandler");
+                        }
                     } else {
                         LOGWARN("modeChangeController was already deleted, do not process CompletionHandler");
                     }
@@ -524,11 +611,23 @@ namespace Plugin {
     void PowerManagerImplementation::submitPowerModePreChangeEvent(const PowerState currentState, const PowerState newState, const int transactionId, const int timeOut)
     {
         LOGINFO(">> currentState : %s, newState : %s, transactionId : %d", util::str(currentState), util::str(newState), transactionId);
-        for (auto& notification : _preModeChangeNotifications) {
+        
+        // Make a copy of the notification list under lock to avoid iterator invalidation
+        // if Unregister() is called while we're dispatching callbacks
+        std::list<Exchange::IPowerManager::IModePreChangeNotification*> notificationsCopy;
+        _callbackLock.Lock();
+        notificationsCopy = _preModeChangeNotifications;
+        for (auto* notification : notificationsCopy) {
+            notification->AddRef();
+        }
+        _callbackLock.Unlock();
+        
+        for (auto& notification : notificationsCopy) {
             Core::IWorkerPool::Instance().Submit(
                 PowerManagerImplementation::LambdaJob::Create(this,
                     [notification, currentState, newState, transactionId, timeOut]() {
                         notification->OnPowerModePreChange(currentState, newState, transactionId, timeOut);
+                        notification->Release();  // Release after callback completes
                     }));
         }
 
@@ -886,11 +985,12 @@ namespace Plugin {
         return errorCode;
     }
 
-    void PowerManagerImplementation::powerModePreChangeCompletionHandler(const int keyCode, PowerState currentState, PowerState newState, const std::string& reason)
+    void PowerManagerImplementation::powerModePreChangeCompletionHandler(const int keyCode, PowerState currentState, PowerState newState, const std::string& reason,
+        const std::shared_ptr<PreModeChangeController>& controller, const int transactionId)
     {
         LOGINFO(">> keyCode: %d, powerState: %s", keyCode, util::str(newState));
 
-        setDevicePowerState(keyCode, currentState, newState, reason);
+        setDevicePowerState(keyCode, currentState, newState, reason, controller, transactionId);
 
         LOGINFO("<<");
     }
@@ -901,13 +1001,14 @@ namespace Plugin {
 
         LOGINFO(">> clientId: %u, transactionId: %d", clientId, transactionId);
 
+        std::shared_ptr<PreModeChangeController> modeChangeController;
         _apiLock.Lock();
-
-        if (_modeChangeController) {
-            errorCode = _modeChangeController->Ack(clientId, transactionId);
-        }
-
+        modeChangeController = _modeChangeController;
         _apiLock.Unlock();
+
+        if (modeChangeController) {
+            errorCode = modeChangeController->Ack(clientId, transactionId);
+        }
 
         LOGINFO("<< errorcode: %u", errorCode);
 
@@ -919,13 +1020,33 @@ namespace Plugin {
         uint32_t errorCode = Core::ERROR_INVALID_PARAMETER;
 
         LOGINFO(">> clientId: %u, transactionId: %d, delayPeriod: %d", clientId, transactionId, delayPeriod);
-        _apiLock.Lock();
 
-        if (_modeChangeController) {
-            errorCode = _modeChangeController->Reschedule(clientId, transactionId, delayPeriod * 1000);
+        // Validate delay period - must be positive (> 0)
+        // If client wants to proceed immediately, they should just call PowerModePreChangeComplete
+        if (delayPeriod <= 0) {
+            LOGERR("Invalid delayPeriod: %d. Delay must be positive (> 0 seconds)", delayPeriod);
+            LOGINFO("<< errorcode: %u", errorCode);
+            return errorCode;
         }
 
+        std::shared_ptr<PreModeChangeController> modeChangeController;
+        _apiLock.Lock();
+        modeChangeController = _modeChangeController;
         _apiLock.Unlock();
+
+        if (modeChangeController) {
+            PowerState targetState = modeChangeController->powerState();
+
+            // Only allow delay for DEEP_SLEEP transitions to prevent wakeup delays.
+            // For all other transitions (ON, STANDBY, LIGHT_SLEEP), proceed immediately.
+            if (targetState == POWER_STATE_STANDBY_DEEP_SLEEP) {
+                errorCode = modeChangeController->Reschedule(clientId, transactionId, delayPeriod * 1000);
+                LOGINFO("Delay allowed for DEEP_SLEEP transition");
+            } else {
+                errorCode = Core::ERROR_INVALID_PARAMETER;
+                LOGWARN("Delay NOT allowed for %s transition. DelayPowerModeChangeBy is restricted to DEEP_SLEEP only", util::str(targetState));
+            }
+        }
 
         LOGINFO("<< errorcode: %u", errorCode);
 
@@ -934,7 +1055,7 @@ namespace Plugin {
 
     Core::hresult PowerManagerImplementation::AddPowerModePreChangeClient(const string& clientName, uint32_t& clientId)
     {
-        LOGINFO(">> client: %s, clientId: %u", clientName.c_str(), clientId);
+        LOGINFO(">> client: %s", clientName.c_str());
 
         if (clientName.empty()) {
             LOGERR("AddPowerModePreChangeClient called with empty clientName");
@@ -974,6 +1095,7 @@ namespace Plugin {
 
         LOGINFO(">> clientId: %d", clientId);
 
+        std::shared_ptr<PreModeChangeController> modeChangeController;
         _apiLock.Lock();
 
         auto it = _modeChangeClients.find(clientId);
@@ -981,15 +1103,17 @@ namespace Plugin {
         if (it != _modeChangeClients.end()) {
             clientName = it->second;
             _modeChangeClients.erase(it);
-
-            // self-ack if called while power mode change is in progress
-            if (_modeChangeController) {
-                _modeChangeController->Ack(clientId);
-            }
+            modeChangeController = _modeChangeController;
             errorCode = Core::ERROR_NONE;
         }
 
         _apiLock.Unlock();
+
+        // self-ack if called while power mode change is in progress; Ack() may invoke
+        // the completion handler, so do not call it while holding _apiLock.
+        if (modeChangeController) {
+            modeChangeController->Ack(clientId);
+        }
 
         LOGINFO("<< client: %s, clientId: %u, errorcode: %u", clientName.c_str(), clientId, errorCode);
 
