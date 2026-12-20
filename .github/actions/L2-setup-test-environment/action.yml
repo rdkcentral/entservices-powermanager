@@ -1,0 +1,149 @@
+name: 'Set up powermanager L2 test environment'
+description: 'Generate external headers and set up files for powermanager L2 tests'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Generate external headers
+      # Empty headers to mute errors
+      shell: bash
+      run: >
+        cd "$GITHUB_WORKSPACE/entservices-testframework/Tests/"
+        &&
+        mkdir -p
+        headers
+        headers/rdk/iarmbus
+        headers/rdk/iarmmgrs-hal
+        headers/systemservices
+        headers/systemservices/proc
+        &&
+        cd headers
+        &&
+        touch
+        rdk/iarmbus/libIARM.h
+        rdk/iarmbus/libIBus.h
+        rdk/iarmbus/libIBusDaemon.h
+        rdk/iarmmgrs-hal/mfrMgr.h
+        rdk/iarmmgrs-hal/pwrMgr.h
+        rdk/iarmmgrs-hal/sysMgr.h
+        rdk/iarmbus/iarmUtil.h
+        rfcapi.h
+        rbus.h
+        libudev.h
+        libusb.h
+        drm.h
+        drm_mode.h
+        essos-resmgr.h
+        systemservices/proc/readproc.h
+        systemservices/secure_wrapper.h
+        systemaudioplatform.h
+        maintenanceMGR.h
+        pkg.h
+        edid-parser.hpp
+        telemetry_busmessage_sender.h
+        btmgr.h
+        tvError.h
+        tvTypes.h
+        tvTypesODM.h
+        tvSettings.h
+        tvSettingsExtODM.h
+        tvSettingsODM.h
+        tvTypesODM.h
+        tr181api.h
+        list.hpp
+        &&
+        cp -r /usr/include/gstreamer-1.0/gst /usr/include/glib-2.0/* /usr/lib/x86_64-linux-gnu/glib-2.0/include/* /usr/local/include/trower-base64/base64.h /usr/include/libdrm/drm.h /usr/include/libdrm/drm_mode.h /usr/include/xf86drm.h .
+
+    - name: Set up files
+      shell: bash
+      run: >
+        sudo mkdir -p -m 777
+        /opt/persistent
+        /opt/secure
+        /opt/secure/reboot
+        /opt/secure/persistent
+        /opt/secure/persistent/System
+        /tmp/secure/persistent
+        /tmp/persistent
+        /tmp/persistent/rdkservicestore
+        /opt/logs
+        /lib/rdk
+        /run/media/sda1/logs/PreviousLogs
+        /run/media/sda2/logs/PreviousLogs
+        /run/sda1/UsbTestFWUpdate
+        /run/sda1/UsbProdFWUpdate
+        /run/media/sda1/Logs
+        /run/sda2
+        /tmp/bus/usb/devices/100-123
+        /tmp/bus/usb/devices/101-124
+        /tmp/block/sda/device
+        /tmp/block/sdb/device
+        /dev/disk/by-id
+        /dev &&
+        if [ ! -f mknod /dev/sda c 240 0 ]; then mknod /dev/sda c 240 0; fi &&
+        if [ ! -f mknod /dev/sda1 c 240 0 ]; then mknod /dev/sda1 c 240 0; fi &&
+        if [ ! -f mknod /dev/sda2 c 240 0 ]; then mknod /dev/sda2 c 240 0; fi &&
+        if [ ! -f mknod /dev/sdb c 240 0 ]; then mknod /dev/sdb c 240 0; fi &&
+        if [ ! -f mknod /dev/sdb1 c 240 0 ]; then mknod /dev/sdb1 c 240 0; fi &&
+        if [ ! -f mknod /dev/sdb2 c 240 0 ]; then mknod /dev/sdb2 c 240 0; fi
+        &&
+        sudo touch
+        /opt/standbyReason.txt
+        /opt/tmtryoptout
+        /opt/fwdnldstatus.txt
+        /opt/dcm.properties
+        /etc/device.properties
+        /etc/dcm.properties
+        /etc/authService.conf
+        /version.txt
+        /run/media/sda1/logs/PreviousLogs/logFile.txt
+        /run/media/sda1/logs/test.txt
+        /run/media/sda1/logs/test.png
+        /run/media/sda1/logs/test.docx
+        /run/media/sda2/logs/test.txt
+        /run/media/sda2/logs/test.png
+        /run/media/sda1/Logs/5C3400F15492_Logs_12-05-22-10-41PM.tgz
+        /run/sda1/HSTP11MWR_5.11p5s1_VBN_sdy.bin
+        /run/sda1/UsbTestFWUpdate/HSTP11MWR_3.11p5s1_VBN_sdy.bin
+        /run/sda1/UsbProdFWUpdate/HSTP11MWR_4.11p5s1_VBN_sdy.bin
+        /lib/rdk/getMaintenanceStartTime.sh
+        /tmp/opkg.conf
+        /tmp/system_service_temp.conf
+        /tmp/secure/persistent/rdkservicestore
+        /tmp/bus/usb/devices/100-123/serial
+        /tmp/bus/usb/devices/101-124/serial
+        /tmp/block/sda/device/vendor
+        /tmp/block/sda/device/model
+        /tmp/block/sdb/device/vendor
+        /tmp/block/sdb/device/model
+        &&
+        sudo chmod -R 777
+        /opt/standbyReason.txt
+        /opt/tmtryoptout
+        /opt/fwdnldstatus.txt
+        /opt/dcm.properties
+        /etc/device.properties
+        /etc/dcm.properties
+        /etc/authService.conf
+        /version.txt
+        /lib/rdk/getMaintenanceStartTime.sh
+        /tmp/opkg.conf
+        /tmp/system_service_temp.conf
+        /tmp/persistent/rdkservicestore
+        /tmp/secure/persistent/rdkservicestore
+        /tmp/bus/usb/devices/100-123/serial
+        /tmp/block/sda/device/vendor
+        /tmp/block/sda/device/model
+        /tmp/bus/usb/devices/101-124/serial
+        /tmp/block/sdb/device/vendor
+        /tmp/block/sdb/device/model
+        &&
+        cd /dev/disk/by-id/
+        &&
+        sudo ln -s ../../sda /dev/disk/by-id/usb-Generic_Flash_Disk_B32FD507-0
+        &&
+        sudo ln -s ../../sdb /dev/disk/by-id/usb-JetFlash_Transcend_16GB_UEUIRCXT-0
+        &&
+        ls -l /dev/disk/by-id/usb-Generic_Flash_Disk_B32FD507-0
+        &&
+        ls -l /dev/disk/by-id/usb-JetFlash_Transcend_16GB_UEUIRCXT-0
