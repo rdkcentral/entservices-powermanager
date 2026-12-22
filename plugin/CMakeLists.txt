@@ -22,6 +22,8 @@ set(PLUGIN_IMPLEMENTATION ${MODULE_NAME}Implementation)
 set(PLUGIN_POWERMANAGER_AUTOSTART "false" CACHE STRING "Automatically start PowerManager plugin")
 set(PLUGIN_POWERMANAGER_STARTUPORDER "30" CACHE STRING "To configure startup order of PowerManager plugin")
 
+option(ENABLE_OPENTELEMETRY "Enable OpenTelemetry support" OFF)
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 find_package(${NAMESPACE}Plugins REQUIRED)
@@ -35,6 +37,12 @@ find_package(DeepSleepHal)
 find_package(MFR)
 find_package(RFC)
 find_package(Telemetry)
+
+if(ENABLE_OPENTELEMETRY)
+    find_package(${NAMESPACE}OpenTelemetry REQUIRED)
+else()
+    message(STATUS "OpenTelemetry support is disabled")
+endif()
 
 add_library(${MODULE_NAME} SHARED
     PowerManager.cpp
@@ -77,6 +85,10 @@ add_library(${PLUGIN_IMPLEMENTATION} SHARED
     Settings.cpp
     ThermalController.cpp
 )
+
+# Sources that do not include Module.h would otherwise default to MODULE_NAME=Core,
+# which is not exported by Thunder when built with hidden symbols.
+target_compile_definitions(${PLUGIN_IMPLEMENTATION} PRIVATE MODULE_NAME=Plugin_PowerManager)
 
 include_directories(
     ${CMAKE_CURRENT_LIST_DIR}
@@ -139,6 +151,11 @@ target_link_libraries(${PLUGIN_IMPLEMENTATION}
         CompileSettingsDebug::CompileSettingsDebug
         ${NAMESPACE}Plugins::${NAMESPACE}Plugins
         ${NAMESPACE}::${NAMESPACE}Helpers)
+
+if(ENABLE_OPENTELEMETRY)
+    target_compile_definitions(${PLUGIN_IMPLEMENTATION} PRIVATE ENABLE_OPENTELEMETRY)
+    target_link_libraries(${PLUGIN_IMPLEMENTATION} PRIVATE ${NAMESPACE}OpenTelemetry::${NAMESPACE}OpenTelemetry)
+endif()
 
 install(TARGETS ${PLUGIN_IMPLEMENTATION}
     DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/${STORAGE_DIRECTORY}/plugins)

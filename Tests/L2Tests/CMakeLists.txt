@@ -23,6 +23,8 @@ set(THUNDER_PORT 9998)
 find_package(${NAMESPACE}Plugins REQUIRED)
 find_package(${NAMESPACE}Core REQUIRED)
 
+set(SRC_FILES ../ModuleName.cpp)
+
 if(PLUGIN_POWERMANAGER)
     set(SRC_FILES ${SRC_FILES} tests/PowerManager_L2Test.cpp)
 endif()
@@ -69,6 +71,7 @@ target_include_directories(
     ../../entservices-helpers/helpers
     ../../../entservices-testframework/Tests/mocks
     ../../../entservices-testframework/Tests/mocks/thunder
+    ../../../entservices-testframework/Tests/mocks/devicesettings
     ../../../entservices-testframework/Tests/mocks/MockPlugin
     ../../../entservices-testframework/Tests/L2Tests/L2TestsPlugin
     ${CMAKE_INSTALL_PREFIX}/include
