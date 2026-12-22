@@ -32,6 +32,7 @@ find_package(${NAMESPACE}COM REQUIRED)
 find_package(${NAMESPACE}Plugins REQUIRED)
 find_package(${NAMESPACE}Definitions REQUIRED)
 find_package(CompileSettingsDebug CONFIG REQUIRED)
+find_package(Threads REQUIRED)
 
 set(PUBLIC_HEADERS "power_controller.h")
 
@@ -84,4 +85,25 @@ InstallCMakeConfig(
 InstallPackageConfig(
         TARGETS ${TARGET}
         DESCRIPTION "communications channel abstraction for powermanager plugin")
+
+set(ACK_CLIENT_TARGET PowerModeAckClient)
+add_executable(${ACK_CLIENT_TARGET}
+    power_mode_ack_client.cpp
+)
+
+target_link_libraries(${ACK_CLIENT_TARGET}
+        PRIVATE
+          ${TARGET}
+          Threads::Threads
+        )
+
+set_target_properties(${ACK_CLIENT_TARGET} PROPERTIES
+        CXX_STANDARD 11
+        CXX_STANDARD_REQUIRED YES
+        )
+
+install(
+        TARGETS ${ACK_CLIENT_TARGET}
+        RUNTIME DESTINATION bin COMPONENT tools
+)
 
