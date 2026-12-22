@@ -228,6 +228,10 @@ uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
 // deactivate deep sleep mode
 uint32_t DeepSleepController::Deactivate()
 {
+    // requestDeactivate() sets the flag before platform().DeepSleepWakeup() unblocks
+    // enterDeepSleepNow(), so the latter's re-check is never stale, regardless of order.
+    requestDeactivate();
+
     if (_deepSleepDelayJob.IsValid()) {
         // Cancel the delay timer if it is still active
         _workerPool.Revoke(_deepSleepDelayJob);
@@ -316,6 +320,14 @@ void DeepSleepController::enterDeepSleepNow()
         return;
     }
     LOGINFO("DeepSleep success; performing wakeup action");
+
+    // Skip if Deactivate() already handled this wakeup (e.g. a CEC-driven SetPowerState),
+    // so we don't drive a conflicting power state transition on top of it. RDKTV-40954.
+    if (isDeactivateRequested()) {
+        LOGINFO("Skipping generic wakeup handling: Deactivate() already handled this wakeup");
+        return;
+    }
+
     if (userWakeup) {
         LOGINFO("DeeSleep wakeupReason: user action");
         _parent.onDeepSleepUserWakeup(userWakeup);
@@ -347,6 +359,8 @@ void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode)
 {
     LOGINFO("timeOut: %u, nwStandbyMode: %s", timeOut, (nwStandbyMode ? "Enabled" : "Disabled"));
     if (!IsDeepSleepInProgress()) {
+
+        clearDeactivateRequested();
 
         // latch
         _deepSleepState     = DeepSleepState::InProgress;
@@ -384,4 +398,22 @@ void DeepSleepController::performActivate(uint32_t timeOut, bool nwStandbyMode)
     } else {
         LOGERR("Deep sleep operation is already in progress");
     }
+}
+
+void DeepSleepController::requestDeactivate()
+{
+    std::lock_guard<std::mutex> lock(_deactivateState->mutex);
+    _deactivateState->requested = true;
+}
+
+void DeepSleepController::clearDeactivateRequested()
+{
+    std::lock_guard<std::mutex> lock(_deactivateState->mutex);
+    _deactivateState->requested = false;
+}
+
+bool DeepSleepController::isDeactivateRequested()
+{
+    std::lock_guard<std::mutex> lock(_deactivateState->mutex);
+    return _deactivateState->requested;
 }

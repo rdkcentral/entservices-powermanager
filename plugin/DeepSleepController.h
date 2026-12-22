@@ -20,6 +20,7 @@
 
 #include <map>         // for map
 #include <memory>      // for unique_ptr, operator!=
+#include <mutex>       // for std::mutex, std::lock_guard
 #include <stdint.h>    // for uint32_t
 #include <string>      // for string
 #include <type_traits> // for is_base_of
@@ -121,6 +122,13 @@ class DeepSleepController {
         Completed,       /*!< Deepsleep operation completed */
     } DeepSleepState;
 
+    // Guards _requested; shared_ptr keeps DeepSleepController move-constructible since
+    // Create() returns it by value and PowerManagerImplementation stores it directly.
+    struct DeactivateState {
+        std::mutex mutex;
+        bool requested = false;
+    };
+
 public:
     ~DeepSleepController();
     class INotification {
@@ -183,6 +191,9 @@ private:
     void enterDeepSleepNow();
     void deepSleepTimerWakeup();
     void performActivate(uint32_t timeOut, bool nwStandbyMode);
+    void requestDeactivate();
+    void clearDeactivateRequested();
+    bool isDeactivateRequested();
 
 private:
     INotification& _parent;
@@ -196,4 +207,8 @@ private:
     WPEFramework::Core::ProxyType<WPEFramework::Core::IDispatch> _deepSleepDelayJob; // Job to handle delay before entering deepsleep
 
     bool _nwStandbyMode; // Flag to indicate if network standby mode is enabled
+
+    // Set when Deactivate() races with a blocked enterDeepSleepNow(); lets it skip its
+    // generic wakeup handling instead of overriding an explicit request. RDKTV-40954.
+    std::shared_ptr<DeactivateState> _deactivateState = std::make_shared<DeactivateState>();
 };
