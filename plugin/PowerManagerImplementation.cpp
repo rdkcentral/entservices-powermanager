@@ -967,6 +967,17 @@ namespace Plugin {
 
     void PowerManagerImplementation::onDeepSleepUserWakeup(const bool userWakeup)
     {
+        PowerState currentState = PowerState::POWER_STATE_UNKNOWN;
+        PowerState prevState    = PowerState::POWER_STATE_UNKNOWN;
+        GetPowerState(currentState, prevState);
+
+        // If current state already moved on (e.g. a CEC-driven SetPowerState(ON) won the
+        // race), this generic wakeup is stale - ignore it instead of overriding ON.
+        if (currentState != PowerState::POWER_STATE_STANDBY_DEEP_SLEEP) {
+            LOGINFO("Ignoring generic DeepSleep wakeup: current state is already %s", util::str(currentState));
+            return;
+        }
+
         PowerState newState = PowerState::POWER_STATE_ON;
 
 #ifdef PLATCO_BOOTTO_STANDBY
