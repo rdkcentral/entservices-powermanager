@@ -315,7 +315,7 @@ namespace Plugin {
     Core::hresult PowerManagerImplementation::GetPowerState(PowerState& currentState, PowerState& prevState) const
     {
         LOGINFO(">>");
-
+        std::cout << "Akshay entering GetPowerState and acquiring API lock" << std::endl;
         _apiLock.Lock();
 
         uint32_t errorCode = _powerController.GetPowerState(currentState, prevState);
@@ -323,6 +323,7 @@ namespace Plugin {
         _apiLock.Unlock();
 
         LOGINFO("<< currentState : %s, prevState : %s, errorCode = %d", util::str(currentState), util::str(prevState), errorCode);
+        std::cout << "Akshay exiting GetPowerState with errorCode & release API lock: " << errorCode << std::endl;
 
         return errorCode;
     }
@@ -355,6 +356,7 @@ namespace Plugin {
     {
         return (currState == PowerState::POWER_STATE_STANDBY_DEEP_SLEEP
             && newState == PowerState::POWER_STATE_STANDBY_LIGHT_SLEEP);
+        std::cout << "Akshay returning from isSyncStateChange" << std::endl;
     }
 
     // SetPowerState takes in a request to change PowerState, notify PowerModePreChange all reqistered clients
@@ -372,6 +374,7 @@ namespace Plugin {
     //    - This was introduced because immerse ui was not launching if there is a direct transition from DEEP_SLEEP => ON (see RDKEMW-5633)
     Core::hresult PowerManagerImplementation::SetPowerState(const int keyCode, const PowerState newState, const string& reason)
     {
+        std::cout << "Akshay entering SetPowerState" << std::endl;
         static WPEFramework::Core::BinairySemaphore selfLock{ 1, 1 };
         static constexpr uint32_t kSelfLockRetryIntervalMs = 1000;
 
@@ -401,8 +404,10 @@ namespace Plugin {
 
         LOGINFO("selfLock Acquired");
 
+        std::cout << "Akshay calling GetPowerState" << std::endl;
         uint32_t errorCode = GetPowerState(currState, prevState);
-
+        std::cout << "Akshay GetPowerState returned errorCode: " << errorCode << std::endl;
+        
         // Cannot determine current state, won't be able to process request
         if (Core::ERROR_NONE != errorCode) {
             LOGERR("Failed to get current power state, errorCode: %d", errorCode);
@@ -413,12 +418,18 @@ namespace Plugin {
 
         // Process request only if requested state is not same as current state
         if (currState != newState) {
+            std::cout << "current state and new state are different" << std::endl;
             char telemetryPwrChange[64];
+            std::cout << "Preparing telemetry for power mode change" << std::endl;
             snprintf(telemetryPwrChange, sizeof(telemetryPwrChange), "Power Mode Change from %s to %s", util::str(currState), util::str(newState));
+            std::cout << "Telemetry prepared: " << telemetryPwrChange << std::endl;
             t2_event_s((char*)"SYST_INFO_POWER_CHANGE_split", telemetryPwrChange);
+            std::cout << "Telemetry event sent for power mode change" << std::endl;
 
             // Check if sync state change required
+            std::cout << "Checking if sync state change is required" << std::endl;
             isSync = isSyncStateChange(currState, newState);
+            std::cout << "isSyncStateChange returned "<< std::endl;
 
             if (POWER_STATE_STANDBY_DEEP_SLEEP == currState) {
                 auto elapsed = _deepSleepController.Elapsed();
@@ -1043,12 +1054,14 @@ namespace Plugin {
 
     uint32_t PowerManagerImplementation::getPowerState(PowerState& currentState, PowerState& prevState) const
     {
+        std::cout << "Akshay entering getPowerState" << std::endl;
         _apiLock.Lock();
         uint32_t errorCode = _powerController.GetPowerState(currentState, prevState);
         if (Core::ERROR_NONE != errorCode) {
             LOGERR("Failed to get current power state, errorCode: %d", errorCode);
         }
         _apiLock.Unlock();
+        std::cout << "Akshay exiting getPowerState with errorCode: " << errorCode << std::endl;
         return errorCode;
     }
 
