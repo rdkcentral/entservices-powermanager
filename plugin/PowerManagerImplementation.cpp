@@ -956,8 +956,20 @@ namespace Plugin {
 
     void PowerManagerImplementation::onDeepSleepTimerWakeup(const int wakeupTimeout)
     {
+        PowerState currentState = PowerState::POWER_STATE_UNKNOWN;
+        PowerState prevState    = PowerState::POWER_STATE_UNKNOWN;
+
         LOGINFO(">> DeepSleep timedout: %d", wakeupTimeout);
         dispatchDeepSleepTimeoutEvent(wakeupTimeout);
+
+        GetPowerState(currentState, prevState);
+
+        // If current state already moved on (e.g. a CEC-driven SetPowerState(ON) won the
+        // race), this generic wakeup is stale - ignore it instead of overriding ON.
+        if (currentState != PowerState::POWER_STATE_STANDBY_DEEP_SLEEP) {
+            LOGINFO("Ignoring generic DeepSleep wakeup: current state is already %s", util::str(currentState));
+            return;
+        }
 
         /*Scheduled maintanace reboot is disabled. Instead state will change to LIGHT_SLEEP*/
         LOGINFO("Set Device to light sleep on Deep Sleep timer expiry");
