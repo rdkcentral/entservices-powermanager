@@ -239,6 +239,11 @@ uint32_t DeepSleepController::Activate(uint32_t timeOut, bool nwStandbyMode)
 // deactivate deep sleep mode
 uint32_t DeepSleepController::Deactivate()
 {
+    // requestAbortDeepSleep() sets the abort flag under _abortState->mutex and releases the lock
+    // before platform().DeepSleepWakeup() is called below. enterDeepSleepNow() only unblocks from
+    // its platform().SetDeepSleep() call as a result of that DeepSleepWakeup() trigger, so this flag
+    // write always happens-before enterDeepSleepNow() re-checks it (via isAbortDeepSleepRequested(),
+    // same mutex) - making the decision correct regardless of thread-scheduling order.
     requestAbortDeepSleep();
 
     if (_deepSleepDelayJob.IsValid()) {
@@ -348,6 +353,18 @@ void DeepSleepController::enterDeepSleepNow()
         return;
     }
     LOGINFO("DeepSleep success; performing wakeup action");
+
+    // Re-check via the existing isAbortDeepSleepRequested() helper (same _abortState->mutex that
+    // requestAbortDeepSleep() uses in Deactivate()): platform().SetDeepSleep() above only returns
+    // because Deactivate() triggered the platform wakeup, and it always sets the abort flag before
+    // doing so - so if Deactivate() ran concurrently, this is guaranteed to observe it rather than a
+    // stale read, and the explicit caller's already-applied power state is not overridden here.
+    if (isAbortDeepSleepRequested()) {
+        _deepSleepState = DeepSleepState::NotStarted;
+        LOGINFO("Skipping generic wakeup handling: Deactivate() already handled this wakeup");
+        return;
+    }
+
     if (userWakeup) {
         LOGINFO("DeeSleep wakeupReason: user action");
         _parent.onDeepSleepUserWakeup(userWakeup);
