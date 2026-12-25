@@ -19,6 +19,7 @@
 #pragma once
 
 #include "Module.h"
+#include <atomic>      // for atomic
 #include <map>         // for map
 #include <memory>      // for unique_ptr, operator!=
 #include <stdint.h>    // for uint32_t
@@ -27,6 +28,7 @@
 #include <utility>     // for forward, move
 #include <condition_variable>
 #include <mutex>
+#include <thread>
 
 #include <core/Proxy.h>               // for ProxyType
 #include <core/Trace.h>               // for ASSERT
@@ -128,15 +130,42 @@ class DeepSleepController {
         std::mutex mutex;
         std::condition_variable cv;
         bool requested;
+        std::atomic<bool> running;
+        std::thread::id runningThread;
 
         AbortState()
             : requested(false)
+            , running(false)
+            , runningThread()
         {
+        }
+    };
+
+    struct RunningGuard {
+        std::shared_ptr<AbortState> state;
+
+        explicit RunningGuard(const std::shared_ptr<AbortState>& abortState)
+            : state(abortState)
+        {
+            state->running.store(true);
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->runningThread = std::this_thread::get_id();
+        }
+
+        ~RunningGuard()
+        {
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->runningThread = std::thread::id();
+                state->running.store(false);
+            }
+            state->cv.notify_all();
         }
     };
 
 public:
     ~DeepSleepController();
+    DeepSleepController(DeepSleepController&&);
     class INotification {
     public:
         virtual ~INotification() = default;
@@ -175,6 +204,9 @@ public:
     // deactivate deep sleep mode
     uint32_t Deactivate();
 
+    // Abort any in-flight activation and wait for the worker to exit.
+    void Shutdown();
+
     // perform maintenance reboot
     void MaintenanceReboot();
 
@@ -201,14 +233,15 @@ public:
 
 private:
     bool read_integer_conf(const char* file_name, uint32_t& val);
-    void enterDeepSleepDelayed();
-    void enterDeepSleepNow();
+    void enterDeepSleepDelayed(std::shared_ptr<std::atomic<bool>> abortFlag, std::shared_ptr<std::atomic<bool>> activationPending);
+    void enterDeepSleepNow(std::shared_ptr<std::atomic<bool>> abortFlag, bool alreadyRunning, std::shared_ptr<std::atomic<bool>> activationPending);
     void deepSleepTimerWakeup();
-    void performActivate(uint32_t timeOut, bool nwStandbyMode);
     bool waitForAbortableDelay(const std::chrono::seconds& delay);
     void requestAbortDeepSleep();
     void clearAbortDeepSleep();
     bool isAbortDeepSleepRequested();
+    void performActivate(uint32_t timeOut, bool nwStandbyMode, std::shared_ptr<std::atomic<bool>> abortFlag,
+        std::shared_ptr<std::atomic<bool>> activationPending);
 
 private:
     INotification& _parent;
@@ -220,9 +253,12 @@ private:
     uint32_t _deepSleepWakeupTimeoutSec; // Total duration for which the system remains in deep sleep mode
 
     WPEFramework::Core::ProxyType<WPEFramework::Core::IDispatch> _deepSleepDelayJob; // Job to handle delay before entering deepsleep
+    mutable std::mutex _deepSleepDelayJobMutex;
+    WPEFramework::Core::ProxyType<WPEFramework::Core::IDispatch> _activateJob; // Job that starts the activation
 
     bool _nwStandbyMode; // Flag to indicate if network standby mode is enabled
-
     std::shared_ptr<AbortState> _abortState;
     std::shared_ptr<std::mutex> _timingMutex;
+    std::shared_ptr<std::atomic<bool>> _activateCancelled; // Set to true in destructor to cancel in-flight activation
+    std::shared_ptr<std::atomic<bool>> _activationPending;
 };
