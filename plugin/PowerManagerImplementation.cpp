@@ -345,6 +345,13 @@ namespace Plugin {
     //    - This was introduced because immerse ui was not launching if there is a direct transition from DEEP_SLEEP => ON (see RDKEMW-5633)
     Core::hresult PowerManagerImplementation::SetPowerState(const int keyCode, const PowerState newState, const string& reason)
     {
+        return setPowerState(keyCode, newState, reason, nullptr);
+    }
+
+    Core::hresult PowerManagerImplementation::setPowerState(
+        const int keyCode, const PowerState newState, const string& reason,
+        const PowerState* expectedCurrentState)
+    {
         static WPEFramework::Core::BinairySemaphore selfLock{ 1, 1 };
 
         PowerState currState = POWER_STATE_UNKNOWN;
@@ -367,6 +374,24 @@ namespace Plugin {
             selfLock.Unlock();
             LOGINFO("selfLock Released isSync: na");
             return errorCode;
+        }
+
+        if (expectedCurrentState != nullptr && currState != *expectedCurrentState) {
+            LOGINFO("Ignoring stale power state request: expected %s, current state is %s",
+                util::str(*expectedCurrentState), util::str(currState));
+            selfLock.Unlock();
+            return Core::ERROR_NONE;
+        }
+
+        if (expectedCurrentState != nullptr) {
+            _apiLock.Lock();
+            const bool newerTransitionAdmitted = _modeChangeController
+                && _modeChangeController->powerState() != *expectedCurrentState;
+            _apiLock.Unlock();
+            if (newerTransitionAdmitted) {
+                selfLock.Unlock();
+                return Core::ERROR_NONE;
+            }
         }
 
         // Process request only if requested state is not same as current state
@@ -973,7 +998,8 @@ namespace Plugin {
 
         /*Scheduled maintanace reboot is disabled. Instead state will change to LIGHT_SLEEP*/
         LOGINFO("Set Device to light sleep on Deep Sleep timer expiry");
-        SetPowerState(0, PowerState::POWER_STATE_STANDBY_LIGHT_SLEEP, "DeepSleep timedout");
+        const PowerState expectedState = PowerState::POWER_STATE_STANDBY_DEEP_SLEEP;
+        setPowerState(0, PowerState::POWER_STATE_STANDBY_LIGHT_SLEEP, "DeepSleep timedout", &expectedState);
         LOGINFO("<<");
     }
 
