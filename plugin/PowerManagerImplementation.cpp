@@ -418,18 +418,18 @@ namespace Plugin {
 
         // Process request only if requested state is not same as current state
         if (currState != newState) {
-            std::cout << "current state and new state are different" << std::endl;
+            std::cout << "akshay current state and new state are different " << currState << " -> " << newState << std::endl;
             char telemetryPwrChange[64];
-            std::cout << "Preparing telemetry for power mode change" << std::endl;
+            std::cout << "akshay Preparing telemetry for power mode change" << std::endl;
             snprintf(telemetryPwrChange, sizeof(telemetryPwrChange), "Power Mode Change from %s to %s", util::str(currState), util::str(newState));
-            std::cout << "Telemetry prepared: " << telemetryPwrChange << std::endl;
+            std::cout << "akshay just before Telemetry prepared: " << telemetryPwrChange << std::endl;
             t2_event_s((char*)"SYST_INFO_POWER_CHANGE_split", telemetryPwrChange);
-            std::cout << "Telemetry event sent for power mode change" << std::endl;
+            std::cout << "akshay Telemetry event sent for power mode change and exectuing the state change" << std::endl;
 
             // Check if sync state change required
-            std::cout << "Checking if sync state change is required" << std::endl;
+            std::cout << "akshay Checking if sync state change is required" << std::endl;
             isSync = isSyncStateChange(currState, newState);
-            std::cout << "isSyncStateChange returned "<< std::endl;
+            std::cout << "akshay isSyncStateChange returned "<< std::endl;
 
             if (POWER_STATE_STANDBY_DEEP_SLEEP == currState) {
                 auto elapsed = _deepSleepController.Elapsed();
