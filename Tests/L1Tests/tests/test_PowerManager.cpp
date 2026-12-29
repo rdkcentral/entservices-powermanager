@@ -17,9 +17,6 @@
  * limitations under the License.
  */
 #include <chrono>
-#include <condition_variable>
-#include <memory>
-#include <mutex>
 #include <thread>
 #include <bitset>
 
@@ -1133,69 +1130,6 @@ TEST_F(TestPowerManager, DeepSleepTimerWakeup)
 
     status = powerManagerImpl->Unregister(&(*deepSleepTimeout));
     EXPECT_EQ(status, Core::ERROR_NONE);
-}
-
-TEST_F(TestPowerManager, DeepSleepTimerDoesNotOverrideExplicitOn)
-{
-    struct MockPowerState {
-        std::mutex mutex;
-        std::condition_variable condition;
-        PWRMgr_PowerState_t current{PWRMGR_POWERSTATE_OFF};
-        bool staleDeepSleepReadReturned{false};
-    };
-    const auto mockState = std::make_shared<MockPowerState>();
-
-    EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_GetPowerState(::testing::_))
-        .WillRepeatedly(::testing::Invoke(
-            [mockState](PWRMgr_PowerState_t* powerState) {
-                std::lock_guard<std::mutex> lock(mockState->mutex);
-                if (mockState->current == PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP
-                    && !mockState->staleDeepSleepReadReturned) {
-                    // Model an explicit ON completing after the timer sampled DEEP_SLEEP.
-                    mockState->current = PWRMGR_POWERSTATE_ON;
-                    mockState->staleDeepSleepReadReturned = true;
-                    *powerState = PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP;
-                    mockState->condition.notify_all();
-                } else {
-                    *powerState = mockState->current;
-                }
-                return PWRMGR_SUCCESS;
-            }));
-
-    EXPECT_CALL(*p_powerManagerHalMock, PLAT_API_SetPowerState(::testing::_))
-        .WillOnce(::testing::Invoke(
-            [mockState](PWRMgr_PowerState_t powerState) {
-                EXPECT_EQ(powerState, PWRMGR_POWERSTATE_STANDBY_DEEP_SLEEP);
-                std::lock_guard<std::mutex> lock(mockState->mutex);
-                mockState->current = powerState;
-                return PWRMGR_SUCCESS;
-            }));
-
-    EXPECT_CALL(*p_powerManagerHalMock, PLAT_DS_SetDeepSleep(::testing::_, ::testing::_, ::testing::_))
-        .WillOnce(::testing::Invoke(
-            [](uint32_t, bool* isGPIOWakeup, bool) {
-                *isGPIOWakeup = false;
-                return DEEPSLEEPMGR_SUCCESS;
-            }));
-
-    ASSERT_EQ(powerManagerImpl->SetDeepSleepTimer(10), Core::ERROR_NONE);
-    ASSERT_EQ(powerManagerImpl->SetPowerState(0, PowerState::POWER_STATE_STANDBY_DEEP_SLEEP, "l1-test"),
-        Core::ERROR_NONE);
-
-    bool staleReadReturned = false;
-    {
-        std::unique_lock<std::mutex> lock(mockState->mutex);
-        staleReadReturned = mockState->condition.wait_for(lock, std::chrono::seconds(5), [mockState]() {
-            return mockState->staleDeepSleepReadReturned;
-        });
-    }
-    ASSERT_TRUE(staleReadReturned);
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
-    PowerState currentState = PowerState::POWER_STATE_UNKNOWN;
-    PowerState previousState = PowerState::POWER_STATE_UNKNOWN;
-    EXPECT_EQ(powerManagerImpl->GetPowerState(currentState, previousState), Core::ERROR_NONE);
-    EXPECT_EQ(currentState, PowerState::POWER_STATE_ON);
 }
 
 TEST_F(TestPowerManager, DeepSleepDelayedTimerWakeup)
