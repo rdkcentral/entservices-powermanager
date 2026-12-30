@@ -998,8 +998,23 @@ namespace Plugin {
 
     void PowerManagerImplementation::onDeepSleepTimerWakeup(const int wakeupTimeout)
     {
+        PowerState currentState = PowerState::POWER_STATE_UNKNOWN;
+        PowerState prevState    = PowerState::POWER_STATE_UNKNOWN;
         LOGINFO(">> DeepSleep timedout: %d", wakeupTimeout);
         dispatchDeepSleepTimeoutEvent(wakeupTimeout);
+
+        const Core::hresult errorCode = GetPowerState(currentState, prevState);
+        if (Core::ERROR_NONE != errorCode) {
+            LOGERR("Failed to get current power state for DeepSleep timer wakeup, errorCode: %d", errorCode);
+            return;
+        }
+
+        // If current state already moved on (e.g. a CEC-driven SetPowerState(ON) won the
+        // race), this generic wakeup is stale - ignore it instead of overriding ON.
+        if (currentState != PowerState::POWER_STATE_STANDBY_DEEP_SLEEP) {
+            LOGINFO("Ignoring generic DeepSleep wakeup: current state is already %s", util::str(currentState));
+            return;
+        }
 
         /*Scheduled maintanace reboot is disabled. Instead state will change to LIGHT_SLEEP*/
         LOGINFO("Set Device to light sleep on Deep Sleep timer expiry");
@@ -1017,6 +1032,21 @@ namespace Plugin {
             traceContext.TraceParent().c_str(),
             traceContext.TraceState().c_str());
 #endif
+        PowerState currentState = PowerState::POWER_STATE_UNKNOWN;
+        PowerState prevState    = PowerState::POWER_STATE_UNKNOWN;
+        const Core::hresult errorCode = GetPowerState(currentState, prevState);
+        if (Core::ERROR_NONE != errorCode) {
+            LOGERR("Failed to get current power state for DeepSleep user wakeup, errorCode: %d", errorCode);
+            return;
+        }
+
+        // If current state already moved on (e.g. a CEC-driven SetPowerState(ON) won the
+        // race), this generic wakeup is stale - ignore it instead of overriding ON.
+        if (currentState != PowerState::POWER_STATE_STANDBY_DEEP_SLEEP) {
+            LOGINFO("Ignoring generic DeepSleep wakeup: current state is already %s", util::str(currentState));
+            return;
+        }
+
         PowerState newState = PowerState::POWER_STATE_ON;
 
 #ifdef PLATCO_BOOTTO_STANDBY
