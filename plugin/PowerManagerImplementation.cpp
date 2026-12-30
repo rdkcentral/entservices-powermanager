@@ -1003,7 +1003,11 @@ namespace Plugin {
         LOGINFO(">> DeepSleep timedout: %d", wakeupTimeout);
         dispatchDeepSleepTimeoutEvent(wakeupTimeout);
 
-        GetPowerState(currentState, prevState);
+        const Core::hresult errorCode = GetPowerState(currentState, prevState);
+        if (Core::ERROR_NONE != errorCode) {
+            LOGERR("Failed to get current power state for DeepSleep timer wakeup, errorCode: %d", errorCode);
+            return;
+        }
 
         // If current state already moved on (e.g. a CEC-driven SetPowerState(ON) won the
         // race), this generic wakeup is stale - ignore it instead of overriding ON.
@@ -1030,7 +1034,11 @@ namespace Plugin {
 #endif
         PowerState currentState = PowerState::POWER_STATE_UNKNOWN;
         PowerState prevState    = PowerState::POWER_STATE_UNKNOWN;
-        GetPowerState(currentState, prevState);
+        const Core::hresult errorCode = GetPowerState(currentState, prevState);
+        if (Core::ERROR_NONE != errorCode) {
+            LOGERR("Failed to get current power state for DeepSleep user wakeup, errorCode: %d", errorCode);
+            return;
+        }
 
         // If current state already moved on (e.g. a CEC-driven SetPowerState(ON) won the
         // race), this generic wakeup is stale - ignore it instead of overriding ON.
